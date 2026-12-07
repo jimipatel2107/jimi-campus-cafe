@@ -1,0 +1,16 @@
+# Python virtual environment
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# Local Azure settings
+local.settings.json
+
+# Environment variables and secrets
+.env
+.env.*
+
+# VS Code local settings
+.vscode/

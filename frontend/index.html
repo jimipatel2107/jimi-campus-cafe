@@ -1,0 +1,71 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Campus Café</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>Campus Café</h1>
+        <p>Fresh food. Great coffee. Campus life.</p>
+    </header>
+
+    
+<main>
+    <h2>Welcome to Campus Café</h2>
+    <p>Your favourite campus food, just a click away.</p>
+
+    <h2>Our Menu</h2>
+
+    <div class="menu-container">
+
+<div class="menu-item">
+    <h3>☕ Coffee</h3>
+    <p>Freshly brewed coffee</p>
+    <p><strong>$3.00</strong></p>
+    <button onclick="addToCart('Coffee', 3.00)">Add to Cart</button>
+</div>
+
+        <div class="menu-item">
+            <h3>🥪 Sandwich</h3>
+            <p>Fresh vegetable sandwich</p>
+            <p><strong>$6.00</strong></p>
+            <button onclick="addToCart('Sandwich', 6.00)">Add to Cart</button>
+        </div>
+
+        <div class="menu-item">
+            <h3>🍕 Pizza</h3>
+            <p>Cheese and vegetable pizza</p>
+            <p><strong>$8.00</strong></p>
+            <button onclick="addToCart('Pizza', 8.00)">Add to Cart</button>
+        </div>
+
+    </div>
+
+  <section class="cart">
+    <h2>Your Shopping Cart</h2>
+
+    <ul id="cart-items">
+        <li>Your cart is empty.</li>
+    </ul>
+
+    <h3>Total: $<span id="cart-total">0.00</span></h3>
+
+    <button onclick="placeOrder()">Place Order</button>
+
+<p id="order-message"></p>
+</section>
+
+</main>
+
+    <footer>
+        <p>&copy; 2026 Campus Café</p>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
