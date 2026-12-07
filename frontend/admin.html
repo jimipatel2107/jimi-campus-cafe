@@ -1,0 +1,67 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Campus Café - Admin Dashboard</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <header>
+        <h1>Campus Café</h1>
+        <p>Administrator Dashboard</p>
+    </header>
+
+    <main>
+
+        <h2>Order Management</h2>
+
+        <p>View and manage all customer orders.</p>
+
+        <button onclick="loadOrders()">
+            Refresh Orders
+        </button>
+
+        <div id="admin-message"></div>
+
+        <div class="orders-container">
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Order ID</th>
+                        <th>Items</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                        <th>Update Status</th>
+                        <th>Created At</th>
+                    </tr>
+                </thead>
+
+                <tbody id="orders-table-body">
+                    <tr>
+                        <td colspan="6">
+                            Click Refresh Orders to load orders.
+                        </td>
+                    </tr>
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </main>
+
+    <footer>
+        <p>&copy; 2026 Campus Café - Admin Panel</p>
+    </footer>
+
+    <script src="admin.js"></script>
+
+</body>
+</html>
