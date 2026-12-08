@@ -395,7 +395,7 @@ def get_all_orders(req: func.HttpRequest) -> func.HttpResponse:
 @app.queue_trigger(
     arg_name="message",
     queue_name="cafe-orders",
-    connection="AzureWebJobsStorage"
+    connection="AZURE_STORAGE_CONNECTION_STRING"
 )
 def process_order_queue(message: func.QueueMessage):
 
