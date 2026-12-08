@@ -3,25 +3,90 @@ import azure.functions as func
 import json
 import uuid
 import os
-import datetime
-from azure.data.tables import TableServiceClient
+import logging
+
+from datetime import datetime, timezone
+from azure.data.tables import TableServiceClient, UpdateMode
+from azure.storage.queue import QueueServiceClient
+
 
 app = func.FunctionApp()
 
-# Connect to local Azure Table Storage
+
+# --------------------------------------------------
+# AZURE STORAGE CONNECTION
+# --------------------------------------------------
+
 connection_string = os.environ.get("AZURE_STORAGE_CONNECTION_STRING")
 
+if not connection_string:
+    raise ValueError("AZURE_STORAGE_CONNECTION_STRING is missing")
+
+
+# --------------------------------------------------
+# AZURE TABLE STORAGE
+# --------------------------------------------------
+
 table_service = TableServiceClient.from_connection_string(
-    conn_str=connection_string
+    connection_string
 )
 
-# Create the CafeOrders table if it does not exist
-table_client = table_service.create_table_if_not_exists(
-    table_name="CafeOrders"
+table_name = "CafeOrders"
+
+table_service.create_table_if_not_exists(
+    table_name=table_name
+)
+
+table_client = table_service.get_table_client(
+    table_name=table_name
 )
 
 
-# API 1: Check whether the backend is running
+# --------------------------------------------------
+# AZURE QUEUE STORAGE
+# --------------------------------------------------
+
+queue_service = QueueServiceClient.from_connection_string(
+    connection_string
+)
+
+queue_client = queue_service.get_queue_client(
+    "cafe-orders"
+)
+
+# Do not create the queue here.
+# It already exists in Azurite.
+
+
+# --------------------------------------------------
+# HELPER FUNCTIONS
+# --------------------------------------------------
+
+def get_order_items(entity):
+
+    try:
+        return json.loads(entity.get("items", "[]"))
+
+    except (TypeError, json.JSONDecodeError):
+        return []
+
+
+def format_order(entity):
+
+    return {
+        "order_id": entity["RowKey"],
+        "items": get_order_items(entity),
+        "total": float(entity.get("total", 0)),
+        "status": entity.get("status", "Received"),
+        "created_at": entity.get("created_at", "")
+    }
+
+
+# --------------------------------------------------
+# 1. HEALTH CHECK
+# GET /api/health
+# --------------------------------------------------
+
 @app.route(
     route="health",
     methods=["GET"],
@@ -29,19 +94,21 @@ table_client = table_service.create_table_if_not_exists(
 )
 def health_check(req: func.HttpRequest) -> func.HttpResponse:
 
-    response = {
-        "status": "success",
-        "message": "Campus Cafe API is running!"
-    }
-
     return func.HttpResponse(
-        json.dumps(response),
-        mimetype="application/json",
-        status_code=200
+        json.dumps({
+            "status": "healthy",
+            "message": "Campus Cafe API is running"
+        }),
+        status_code=200,
+        mimetype="application/json"
     )
 
 
-# API 2: Receive a customer order
+# --------------------------------------------------
+# 2. CREATE ORDER
+# POST /api/orders
+# --------------------------------------------------
+
 @app.route(
     route="orders",
     methods=["POST"],
@@ -50,71 +117,106 @@ def health_check(req: func.HttpRequest) -> func.HttpResponse:
 def create_order(req: func.HttpRequest) -> func.HttpResponse:
 
     try:
-        data = req.get_json()
-        items = data.get("items")
 
-        if not isinstance(items, list) or not items:
-            raise ValueError("Order must contain at least one item.")
+        data = req.get_json()
+        items = data.get("items", [])
+
+        if not items:
+            return func.HttpResponse(
+                json.dumps({
+                    "error": "Your cart is empty"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
 
         total = 0
 
         for item in items:
-            if not isinstance(item, dict):
-                raise ValueError("Invalid order item.")
 
-            name = item.get("name")
-            price = item.get("price")
+            price = float(item.get("price", 0))
+            quantity = int(item.get("quantity", 1))
 
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError("Each item needs a name.")
+            if price < 0 or quantity <= 0:
+                return func.HttpResponse(
+                    json.dumps({
+                        "error": "Invalid item price or quantity"
+                    }),
+                    status_code=400,
+                    mimetype="application/json"
+                )
 
-            if isinstance(price, bool) or not isinstance(price, (int, float)) or price <= 0:
-                raise ValueError("Each item needs a valid price.")
-
-            total += price
+            total += price * quantity
 
         order_id = str(uuid.uuid4())[:8].upper()
 
-        # Prepare the order for Azure Table Storage
-        order_entity = {
+        created_at = datetime.now(timezone.utc).isoformat()
+
+        order = {
             "PartitionKey": "CampusCafe",
             "RowKey": order_id,
-            "order_id": order_id,
             "items": json.dumps(items),
-            "total": round(total, 2),
+            "total": total,
             "status": "Received",
-            "created_at": datetime.datetime.now(
-                datetime.timezone.utc
-            ).isoformat()
+            "created_at": created_at
         }
 
-        # Save the order in the database
-        table_client.create_entity(entity=order_entity)
+        # Save order in Table Storage
+        table_client.create_entity(entity=order)
 
-        response = {
-            "status": "success",
-            "message": "Your order has been received!",
+        # Send order to Queue Storage
+        queue_message = {
             "order_id": order_id,
-            "total": round(total, 2),
-            "items": items
+            "items": items,
+            "total": total
         }
 
-        return func.HttpResponse(
-            json.dumps(response),
-            mimetype="application/json",
-            status_code=201
+        queue_client.send_message(
+            json.dumps(queue_message)
         )
 
-    except (ValueError, TypeError):
+        logging.info(
+            "Order %s created successfully",
+            order_id
+        )
+
         return func.HttpResponse(
             json.dumps({
-                "status": "error",
-                "message": "Invalid order. Please check your order details."
+                "message": "Order placed successfully",
+                "order_id": order_id,
+                "total": total,
+                "status": "Received"
             }),
-            mimetype="application/json",
-            status_code=400
+            status_code=201,
+            mimetype="application/json"
         )
-# API 3: Check the status of an order
+
+    except ValueError:
+        return func.HttpResponse(
+            json.dumps({
+                "error": "Invalid request data"
+            }),
+            status_code=400,
+            mimetype="application/json"
+        )
+
+    except Exception:
+        logging.exception("Failed to create order")
+
+        return func.HttpResponse(
+            json.dumps({
+                "error": "Unable to create order"
+            }),
+            status_code=500,
+            mimetype="application/json"
+        )
+
+
+# --------------------------------------------------
+# 3. GET ORDER STATUS
+# GET /api/orders/{order_id}
+# --------------------------------------------------
+
 @app.route(
     route="orders/{order_id}",
     methods=["GET"],
@@ -125,36 +227,39 @@ def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
     order_id = req.route_params.get("order_id")
 
     try:
-        order = table_client.get_entity(
+
+        entity = table_client.get_entity(
             partition_key="CampusCafe",
             row_key=order_id
         )
 
-        response = {
-            "status": "success",
-            "order_id": order["order_id"],
-            "items": json.loads(order["items"]),
-            "total": order["total"],
-            "order_status": order["status"]
-        }
-
         return func.HttpResponse(
-            json.dumps(response),
-            mimetype="application/json",
-            status_code=200
+            json.dumps(format_order(entity)),
+            status_code=200,
+            mimetype="application/json"
         )
 
     except Exception:
+
+        logging.exception(
+            "Order lookup failed: %s",
+            order_id
+        )
+
         return func.HttpResponse(
             json.dumps({
-                "status": "error",
-                "message": "Order not found."
+                "error": "Order not found"
             }),
-            mimetype="application/json",
-            status_code=404
+            status_code=404,
+            mimetype="application/json"
         )
-    
-# API 4: Update the status of an order
+
+
+# --------------------------------------------------
+# 4. UPDATE ORDER STATUS
+# POST /api/orders/{order_id}/status
+# --------------------------------------------------
+
 @app.route(
     route="orders/{order_id}/status",
     methods=["POST"],
@@ -162,63 +267,83 @@ def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
 )
 def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
 
+    order_id = req.route_params.get("order_id")
+
     try:
-        order_id = req.route_params.get("order_id")
 
         data = req.get_json()
         new_status = data.get("status")
 
-        # Allowed order statuses
         allowed_statuses = [
             "Received",
             "Preparing",
             "Ready",
-            "Completed"
+            "Completed",
+            "Cancelled"
         ]
 
         if new_status not in allowed_statuses:
+
             return func.HttpResponse(
                 json.dumps({
-                    "status": "error",
-                    "message": "Invalid order status."
+                    "error": "Invalid order status"
                 }),
-                mimetype="application/json",
-                status_code=400
+                status_code=400,
+                mimetype="application/json"
             )
 
-        # Find the existing order
-        order = table_client.get_entity(
+        # Retrieve existing order
+        entity = table_client.get_entity(
             partition_key="CampusCafe",
             row_key=order_id
         )
 
-        # Update its status
-        order["status"] = new_status
+        # Update status
+        entity["status"] = new_status
 
-        table_client.update_entity(entity=order)
+        # Save changes using Azure Table UpdateMode
+        table_client.update_entity(
+            entity=entity,
+            mode=UpdateMode.MERGE
+        )
+
+        logging.info(
+            "Order %s successfully updated to %s",
+            order_id,
+            new_status
+        )
 
         return func.HttpResponse(
             json.dumps({
-                "status": "success",
-                "message": "Order status updated successfully.",
+                "message": "Order status updated successfully",
                 "order_id": order_id,
-                "order_status": new_status
+                "status": new_status
             }),
-            mimetype="application/json",
-            status_code=200
+            status_code=200,
+            mimetype="application/json"
         )
 
     except Exception:
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "message": "Unable to update order status."
-            }),
-            mimetype="application/json",
-            status_code=404
+
+        logging.exception(
+            "Status update failed for order %s",
+            order_id
         )
 
-# API 5: Get all customer orders
+        return func.HttpResponse(
+            json.dumps({
+                "error": "Unable to update order status"
+            }),
+            status_code=500,
+            mimetype="application/json"
+        )
+
+
+# --------------------------------------------------
+# 5. GET ALL ORDERS
+# GET /api/orders
+# --------------------------------------------------
+
 @app.route(
     route="orders",
     methods=["GET"],
@@ -227,42 +352,72 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
 def get_all_orders(req: func.HttpRequest) -> func.HttpResponse:
 
     try:
-        orders = []
 
-        # Retrieve all orders from Azure Table Storage
-        for entity in table_client.list_entities():
+        entities = table_client.query_entities(
+            query_filter="PartitionKey eq 'CampusCafe'"
+        )
 
-            order = {
-                "order_id": entity["order_id"],
-                "items": json.loads(entity["items"]),
-                "total": entity["total"],
-                "status": entity["status"],
-                "created_at": entity["created_at"]
-            }
+        orders = [
+            format_order(entity)
+            for entity in entities
+        ]
 
-            orders.append(order)
+        orders.sort(
+            key=lambda order: order["created_at"],
+            reverse=True
+        )
+
+        return func.HttpResponse(
+            json.dumps(orders),
+            status_code=200,
+            mimetype="application/json"
+        )
+
+    except Exception:
+
+        logging.exception("Failed to retrieve orders")
 
         return func.HttpResponse(
             json.dumps({
-                "status": "success",
-                "total_orders": len(orders),
-                "orders": orders
+                "error": "Unable to retrieve orders"
             }),
-            mimetype="application/json",
-            status_code=200
-        )
-
-    except Exception as error:
-
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "message": "Unable to retrieve orders."
-            }),
-            mimetype="application/json",
-            status_code=500
+            status_code=500,
+            mimetype="application/json"
         )
 
 
+# --------------------------------------------------
+# 6. QUEUE TRIGGER
+# Automatically processes new orders
+# --------------------------------------------------
 
+@app.function_name(name="process_order_queue")
+@app.queue_trigger(
+    arg_name="message",
+    queue_name="cafe-orders",
+    connection="AzureWebJobsStorage"
+)
+def process_order_queue(message: func.QueueMessage):
 
+    try:
+
+        order_data = json.loads(
+            message.get_body().decode("utf-8")
+        )
+
+        order_id = order_data.get("order_id")
+        items = order_data.get("items", [])
+        total = order_data.get("total", 0)
+
+        logging.info("--------------------------------")
+        logging.info("CAMPUS CAFE ORDER PROCESSING")
+        logging.info("Order ID: %s", order_id)
+        logging.info("Items: %s", items)
+        logging.info("Total: $%s", total)
+        logging.info("Order successfully processed")
+        logging.info("--------------------------------")
+
+    except Exception:
+
+        logging.exception("Queue processing failed")
+        raise

@@ -2,60 +2,61 @@
 // Store selected items
 let cart = [];
 
-// Function to add items to cart
+
+// Add items to cart
 function addToCart(name, price) {
 
-    // Add selected item to cart
     cart.push({
         name: name,
-        price: price
+        price: Number(price),
+        quantity: 1
     });
 
-    // Update cart display
     updateCart();
 }
 
-// Function to update shopping cart
+
+// Update shopping cart
 function updateCart() {
 
     const cartItems = document.getElementById("cart-items");
     const cartTotal = document.getElementById("cart-total");
 
-    // Clear previous cart display
     cartItems.innerHTML = "";
 
     let total = 0;
 
-    // Display each selected item
     cart.forEach(function(item) {
 
         const li = document.createElement("li");
 
-        li.textContent = item.name + " - $" + item.price.toFixed(2);
+        li.textContent =
+            item.name + " x " + item.quantity +
+            " - $" + (item.price * item.quantity).toFixed(2);
 
         cartItems.appendChild(li);
 
-        total += item.price;
+        total += item.price * item.quantity;
     });
 
-    // Display empty cart message
     if (cart.length === 0) {
         cartItems.innerHTML = "<li>Your cart is empty.</li>";
     }
 
-    // Display total price
     cartTotal.textContent = total.toFixed(2);
 }
 
 
-// Function to place an order
+// Place an order
 async function placeOrder() {
 
     const orderMessage = document.getElementById("order-message");
 
     if (cart.length === 0) {
+
         orderMessage.textContent =
             "Please add items before placing an order.";
+
         return;
     }
 
@@ -63,20 +64,23 @@ async function placeOrder() {
 
     try {
 
-        const response = await fetch("http://localhost:7071/api/orders", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                items: cart
-            })
-        });
+        const response = await fetch(
+            "http://localhost:7071/api/orders",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    items: cart
+                })
+            }
+        );
 
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.message || "Order failed.");
+            throw new Error(result.error || result.message || "Order failed.");
         }
 
         orderMessage.textContent =
@@ -84,8 +88,8 @@ async function placeOrder() {
             " has been placed. Total: $" +
             Number(result.total).toFixed(2);
 
-        // Clear cart after successful order
         cart = [];
+
         updateCart();
 
     } catch (error) {
@@ -98,7 +102,7 @@ async function placeOrder() {
 }
 
 
-// Function to track an existing customer order
+// Track an order
 async function trackOrder() {
 
     const orderId = document
@@ -108,10 +112,11 @@ async function trackOrder() {
     const trackingResult =
         document.getElementById("tracking-result");
 
-    // Check whether Order ID is entered
     if (orderId === "") {
+
         trackingResult.textContent =
             "Please enter your Order ID.";
+
         return;
     }
 
@@ -119,7 +124,6 @@ async function trackOrder() {
 
     try {
 
-        // Send request to Azure Functions backend
         const response = await fetch(
             `http://localhost:7071/api/orders/${encodeURIComponent(orderId)}`
         );
@@ -127,20 +131,18 @@ async function trackOrder() {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.message || "Order not found.");
+            throw new Error(result.error || "Order not found.");
         }
 
-        // Get item names
-        const items = result.items
-            .map(item => item.name)
+        const items = (result.items || [])
+            .map(item => item.name + " x " + (item.quantity || 1))
             .join(", ");
 
-        // Display order details
         trackingResult.textContent =
             "Order ID: " + result.order_id +
             " | Items: " + items +
             " | Total: $" + Number(result.total).toFixed(2) +
-            " | Status: " + result.order_status;
+            " | Status: " + result.status;
 
     } catch (error) {
 
