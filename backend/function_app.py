@@ -55,7 +55,7 @@ queue_client = queue_service.get_queue_client(
 )
 
 # Do not create the queue here.
-# It already exists in Azurite.
+# It already exists in Azure Storage.
 
 
 # --------------------------------------------------
@@ -63,7 +63,6 @@ queue_client = queue_service.get_queue_client(
 # --------------------------------------------------
 
 def get_order_items(entity):
-
     try:
         return json.loads(entity.get("items", "[]"))
 
@@ -72,7 +71,6 @@ def get_order_items(entity):
 
 
 def format_order(entity):
-
     return {
         "order_id": entity["RowKey"],
         "items": get_order_items(entity),
@@ -93,7 +91,6 @@ def format_order(entity):
     auth_level=func.AuthLevel.ANONYMOUS
 )
 def health_check(req: func.HttpRequest) -> func.HttpResponse:
-
     return func.HttpResponse(
         json.dumps({
             "status": "healthy",
@@ -115,9 +112,7 @@ def health_check(req: func.HttpRequest) -> func.HttpResponse:
     auth_level=func.AuthLevel.ANONYMOUS
 )
 def create_order(req: func.HttpRequest) -> func.HttpResponse:
-
     try:
-
         data = req.get_json()
         items = data.get("items", [])
 
@@ -133,7 +128,6 @@ def create_order(req: func.HttpRequest) -> func.HttpResponse:
         total = 0
 
         for item in items:
-
             price = float(item.get("price", 0))
             quantity = int(item.get("quantity", 1))
 
@@ -223,11 +217,9 @@ def create_order(req: func.HttpRequest) -> func.HttpResponse:
     auth_level=func.AuthLevel.ANONYMOUS
 )
 def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
-
     order_id = req.route_params.get("order_id")
 
     try:
-
         entity = table_client.get_entity(
             partition_key="CampusCafe",
             row_key=order_id
@@ -240,7 +232,6 @@ def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     except Exception:
-
         logging.exception(
             "Order lookup failed: %s",
             order_id
@@ -266,11 +257,9 @@ def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
     auth_level=func.AuthLevel.ANONYMOUS
 )
 def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
-
     order_id = req.route_params.get("order_id")
 
     try:
-
         data = req.get_json()
         new_status = data.get("status")
 
@@ -283,7 +272,6 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
         ]
 
         if new_status not in allowed_statuses:
-
             return func.HttpResponse(
                 json.dumps({
                     "error": "Invalid order status"
@@ -324,7 +312,6 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     except Exception:
-
         logging.exception(
             "Status update failed for order %s",
             order_id
@@ -350,9 +337,7 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
     auth_level=func.AuthLevel.ANONYMOUS
 )
 def get_all_orders(req: func.HttpRequest) -> func.HttpResponse:
-
     try:
-
         entities = table_client.query_entities(
             query_filter="PartitionKey eq 'CampusCafe'"
         )
@@ -374,7 +359,6 @@ def get_all_orders(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     except Exception:
-
         logging.exception("Failed to retrieve orders")
 
         return func.HttpResponse(
@@ -395,12 +379,10 @@ def get_all_orders(req: func.HttpRequest) -> func.HttpResponse:
 @app.queue_trigger(
     arg_name="message",
     queue_name="cafe-orders",
-    connection="AZURE_STORAGE_CONNECTION_STRING"
+    connection="AzureWebJobsStorage"
 )
 def process_order_queue(message: func.QueueMessage):
-
     try:
-
         order_data = json.loads(
             message.get_body().decode("utf-8")
         )
@@ -418,6 +400,5 @@ def process_order_queue(message: func.QueueMessage):
         logging.info("--------------------------------")
 
     except Exception:
-
         logging.exception("Queue processing failed")
         raise
