@@ -89,7 +89,8 @@ message now tells you **which** part failed:
    - **App roles** > Create app role: Display name `Campus Cafe Staff`,
      Allowed member types `Users/Groups`, Value **`CampusCafe.Staff`** (exact spelling), Enabled.
    - **Authentication** > Add a platform > **Single-page application** >
-     Redirect URI `https://polite-coast-0e897740f.4.azurestaticapps.net/admin.html`.
+     Redirect URI `https://polite-coast-0e897740f.4.azurestaticapps.net/auth-redirect.html`
+     (the public page Microsoft returns to before it forwards you to admin.html).
    - **Expose an API**: confirm the Application ID URI is `api://<client-id>` and a
      scope exists (portal-created apps have `user_impersonation`). Copy the full
      scope, for example `api://1111-2222-.../user_impersonation`.

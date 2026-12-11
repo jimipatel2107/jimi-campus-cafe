@@ -8,10 +8,6 @@
     {
       "route": "/admin.js",
       "allowedRoles": ["authenticated"]
-    },
-    {
-      "route": "/auth-config.js",
-      "allowedRoles": ["authenticated"]
     }
   ],
   "responseOverrides": {

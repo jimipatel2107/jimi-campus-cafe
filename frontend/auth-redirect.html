@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Signing in...</title>
+</head>
+<body>
+    <p id="auth-redirect-message">Signing you in...</p>
+
+    <!--
+        Microsoft sign-in returns here, not to admin.html.
+        This page is public, so Static Web Apps never bounces the return
+        trip to its own login. It stores the token, then opens admin.html
+        from inside the site, where the site login cookie is sent.
+    -->
+    <script src="msal-browser.min.js"></script>
+    <script src="auth-config.js"></script>
+    <script src="auth-redirect.js"></script>
+</body>
+</html>
