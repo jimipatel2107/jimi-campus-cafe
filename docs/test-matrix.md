@@ -50,7 +50,7 @@ says `#4F2A9C1B`, staff email subject says `#4F2A9C1B`.
 
 | ID | Check | Steps | Expected result | Screenshot | Result | Date |
 |---|---|---|---|---|---|---|
-| A-01 | Admin page needs sign-in | Open the admin page in a **private/incognito** window | Redirect to the Microsoft sign-in page, not the dashboard | `A-01-admin-redirects-to-login.png` | | |
+| A-01 | Admin page needs sign-in | Open the admin page in a **private/incognito** window | Redirect to the Microsoft sign-in page, not the dashboard | `A-01-admin-redirects-to-login.png` | Pass (incognito, login.microsoftonline.com) | 2026-12-11 |
 | A-02 | Staff can list orders | Sign in with the account that has `CampusCafe.Staff`, enter the Function key | Orders table shows the order from C-02 | `A-02-admin-orders-list.png` | Pass (19 orders loaded, 31DC3D46 listed) | 2026-12-11 |
 | A-03 | Staff updates status | Change the C-02 order from Received to **Preparing** | Success message, table shows Preparing | `A-03-admin-status-preparing.png` | Pass (31DC3D46 to Preparing) | 2026-12-11 |
 | A-04 | Status email | Open the customer inbox | Email "Campus Cafe order #XXXXXXXX: Your order is being prepared" | `A-04-email-customer-preparing.png` | Pass (landed in Spam) | 2026-12-11 |
