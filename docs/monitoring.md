@@ -118,6 +118,8 @@ Screenshot the test result page showing "Success" and the email in your inbox.
 
 ### Test 2: function failure + poison queue (about 15 minutes)
 
+> **Outdated since PR 11.** `send_order_email` now skips an order ID that does not exist instead of failing, so this message no longer causes a failure or a poison message, and no alert fires. That is the intended behaviour. To prove that alert emails work, use a temporary log alert on `get_order_status` 404s (query: `requests | where operation_Name == "get_order_status" and resultCode == "404" | summarize Hits = count()`), look up `ZZZZZZZZ` three times, wait for the email, then delete the rule. Done on 2026-12-11, see `evidence/M-02-alert-fired-email.png`.
+
 This makes `send_order_email` fail on purpose with an order ID that does not
 exist. No customer is emailed and no data changes.
 
