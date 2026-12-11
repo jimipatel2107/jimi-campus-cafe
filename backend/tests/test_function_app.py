@@ -718,3 +718,43 @@ def test_create_order_rejects_boolean_price(app_module):
     )
 
     assert response.status_code == 400
+
+
+def test_purge_old_customer_data_removes_customer_fields_from_old_orders(app_module):
+    table_client = app_module.table_client
+
+    old_order = {
+        "PartitionKey": "CampusCafe",
+        "RowKey": "PURGE-TEST-OLD",
+        "created_at": "2020-01-01T00:00:00+00:00",
+        "customer_name": "Old Test Customer",
+        "customer_email": "old-test@example.com",
+        "status": "Completed",
+        "total": 3.0
+    }
+
+    recent_order = {
+        "PartitionKey": "CampusCafe",
+        "RowKey": "PURGE-TEST-RECENT",
+        "created_at": "2099-01-01T00:00:00+00:00",
+        "customer_name": "Recent Test Customer",
+        "customer_email": "recent-test@example.com",
+        "status": "Received",
+        "total": 3.0
+    }
+
+    table_client.query_entities.return_value = [old_order, recent_order]
+    table_client.update_entity.reset_mock()
+
+    app_module.purge_old_customer_data(MagicMock())
+
+    table_client.update_entity.assert_called_once()
+
+    cleaned = table_client.update_entity.call_args.kwargs["entity"]
+
+    assert cleaned["RowKey"] == "PURGE-TEST-OLD"
+    assert "customer_name" not in cleaned
+    assert "customer_email" not in cleaned
+    assert cleaned["status"] == "Completed"
+    assert cleaned["total"] == 3.0
+    assert table_client.update_entity.call_args.kwargs["mode"] == app_module.UpdateMode.REPLACE
