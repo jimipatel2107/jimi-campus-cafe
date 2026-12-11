@@ -24,10 +24,10 @@ write what you actually saw in the Notes column. Do not mark Pass from memory.
 
 | ID | Check | How | Expected result | Screenshot | Result | Date |
 |---|---|---|---|---|---|---|
-| T-01 | Unit tests pass locally | `cd backend && python -m pytest tests -v` | `61 passed`, 0 failed | `T-01-pytest-local.png` | Pass (run by Claude, 61 passed in 0.37s, after the pricing / backup / 404 fixes) | 2026-12-11 |
+| T-01 | Unit tests pass locally | `cd backend && python -m pytest tests -v` | `62 passed`, 0 failed | `T-01-pytest-local.png` | Pass (run by Claude, 62 passed in 0.28s, after the pricing / backup / 404 fixes) | 2026-12-11 |
 | T-02 | Unit tests pass in GitHub Actions | GitHub > Actions > "Campus Cafe Backend Tests" > latest run on `main` | Green tick, job `backend-tests` succeeded | `T-02-pytest-github-actions.png` | | |
 
-> Note: the suite has 61 tests since the pricing, backup retention and 404
+> Note: the suite has 62 tests since the pricing, backup retention and 404
 > fixes. Use the number your own run shows.
 
 ## 2. Customer flow (website)
@@ -97,9 +97,9 @@ into any file, and crop or blur it if it appears in the screenshot.
 | Z-05 | Staff role exists | Entra ID > Enterprise applications > your app > Users and groups | Your account assigned role `CampusCafe.Staff` | `Z-05-entra-staff-role.png` | | |
 | Z-06 | Function App auth on | Function App > Authentication | Microsoft provider, "Allow unauthenticated access" | `Z-06-function-auth.png` | | |
 | Z-07 | No secrets in code | Function App > Environment variables | `ACS_CONNECTION_STRING`, `EMAIL_SENDER_ADDRESS` exist as app settings (**values hidden**) | `Z-07-app-settings-hidden.png` | | |
-| Z-08 | Nightly backup | Storage > Containers > `campuscafe-backups` | `orders-backup-YYYY-MM-DD-03-00-xx.json` files from recent nights, **none older than 30 days** | `Z-08-backup-blobs.png` | | |
-| Z-09 | DR backup copy | DR storage account > `campuscafe-dr-backups` | Same file names as Z-08, none older than 30 days | `Z-09-dr-backup-blobs.png` | | |
-| Z-10 | Backup lifecycle rule | Both storage accounts > Data management > Lifecycle management | Rule `expire-order-backups`, delete base blobs 30 days after creation, prefix `…/orders-backup-`. Only present after the Bicep in `infrastructure/` is deployed | `Z-10-backup-lifecycle-rule.png` | | |
+| Z-08 | Nightly backup | Storage > Containers > `campuscafe-backups` | `orders-backup-YYYY-MM-DD-03-00-xx.json` files from recent nights. From mid-January 2027, no file created after 12 Dec 2026 is older than 30 days | `Z-08-backup-blobs.png` | | |
+| Z-09 | DR backup copy | DR storage account > `campuscafe-dr-backups` | Same file names as Z-08 | `Z-09-dr-backup-blobs.png` | | |
+| Z-10 | Backup lifecycle rule | Both storage accounts > Data management > Lifecycle management | Off by default. Only present if the Bicep is deployed with `enableBackupExpiry = true`; then rule `expire-order-backups`, delete base blobs 30 days after creation | `Z-10-backup-lifecycle-rule.png` | | |
 | Z-11 | Backup cleanup ran | Function App > Logs (or App Insights) for `nightly_order_backup` | Trace "Deleted N expired primary backups older than 30 days" and the same for disaster recovery | `Z-11-backup-cleanup-log.png` | | |
 
 ---

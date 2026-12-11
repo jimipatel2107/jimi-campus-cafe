@@ -142,14 +142,18 @@ needs its own PR and test.
    include customers the purge is about to remove.
 2. After both uploads succeed, the same function deletes
    `orders-backup-*` files older than 30 days (`BACKUP_RETENTION_DAYS`) in
-   `campuscafe-backups` and `campuscafe-dr-backups`. If cleanup fails in one
+   `campuscafe-backups` and `campuscafe-dr-backups`, **but only files created
+   on or after 12 December 2026** (`BACKUP_CLEANUP_NOT_BEFORE`). Backups that
+   existed before this change are never deleted automatically; the first
+   automatic deletion happens around 11 January 2027. If cleanup fails in one
    region it still tries the other, then fails the run so the existing
    function-failure alert fires.
 3. A blob lifecycle rule (`expire-order-backups`) in `storage.bicep` and
-   `dr-storage.bicep` deletes the same files after 30 days even if the
-   function stops running. **This layer only exists once the Bicep is
-   deployed** (`infrastructure/README.md`); layers 1 and 2 ship with the
-   backend deploy.
+   `dr-storage.bicep` can delete the same files after 30 days even if the
+   function stops running. It is **off by default**
+   (`enableBackupExpiry = false`) because, once on, Azure also deletes every
+   existing backup older than 30 days. Turn it on only after deciding the old
+   backups can go. Layers 1 and 2 ship with the backend deploy.
 
 Worst case, honestly counted: an order placed on 1 November is in backups up
 to the one taken on 1 December. That file is deleted on about 31 December, and
@@ -160,9 +164,10 @@ up to about 60 days. To get closer to 30 days total, shorten
 `BACKUP_RETENTION_DAYS` and `backupRetentionDays` together, at the cost of
 fewer restore points.
 
-Backup files written before this fix are deleted by the first run after
-deploy if they are older than 30 days. Files younger than that still contain
-names and emails for old orders and age out within 30 days.
+Open item: backup files written before this fix still contain names and
+emails and are kept until someone deletes them by hand (or turns on the
+lifecycle rule). Example to list them:
+`az storage blob list --account-name <account> -c campuscafe-backups --auth-mode login --query "[?properties.creationTime<'2026-12-12'].name" -o tsv`.
 
 Original finding: the purge removed names and emails from the live table, but
 each nightly backup made before the purge still had them, and backups were
@@ -196,7 +201,7 @@ cosmetic. Tightening it needs SWA custom roles (Standard plan).
 
 | Data | Stored in | Personal? | Kept for |
 |---|---|---|---|
-| Customer name, email | `CafeOrders`, backup blobs in both regions | Yes | 30 days in the live table; backups are deleted after 30 days, so at most about 60 days in a readable backup plus 7 days of soft delete (S5) |
+| Customer name, email | `CafeOrders`, backup blobs in both regions | Yes | 30 days in the live table; backups created from 12 Dec 2026 are deleted after 30 days, so at most about 60 days in a readable backup plus 7 days of soft delete; older backups are kept until deleted by hand (S5) |
 | Items, total, status, timestamps | `CafeOrders` | No | Indefinitely |
 | Queue messages | `cafe-orders`, `notify` | No (IDs only, plus items/total) | Until processed; poison messages until deleted |
 | Logs | Application Insights | Order IDs, no names or emails in log statements | Workspace retention (default 90 days) |
@@ -212,9 +217,8 @@ no customer email because there is no address left.
 
 Backups follow the same rule. The 1 December 03:00 backup still has the
 customer's details (the order is 29 days 17 hours old). The 2 December 03:00
-backup does not, because the order is now past 30 days. The 1 December file
-itself is deleted by the backup run on about 31 December, or by the storage
-lifecycle rule, whichever comes first.
+backup does not, because the order is now past 30 days. A backup file
+created on 15 December is deleted by the backup run on about 14 January.
 
 ## 6. Secrets checklist
 

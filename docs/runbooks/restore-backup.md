@@ -10,8 +10,8 @@ primary region is down.
 ## 1. Pick the backup
 
 Backups are written nightly at 03:00 UTC as
-`orders-backup-YYYY-MM-DD-HH-MM-SS.json` and deleted after 30 days, so the
-oldest one you can pick is about 30 days old.
+`orders-backup-YYYY-MM-DD-HH-MM-SS.json` Backups created from 12 December 2026 are deleted after 30 days; older
+ones are kept until someone deletes them.
 
 | Situation | Use |
 |---|---|

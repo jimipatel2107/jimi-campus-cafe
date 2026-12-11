@@ -348,6 +348,11 @@ BACKUP_RETENTION_DAYS = 30
 
 BACKUP_BLOB_PREFIX = "orders-backup-"
 
+# Only backups created on or after this date are ever deleted
+# automatically. Backups that existed before this change are left
+# alone; deleting them is a separate, manual decision.
+BACKUP_CLEANUP_NOT_BEFORE = datetime(2026, 12, 12, tzinfo=timezone.utc)
+
 CUSTOMER_FIELDS = ("customer_email", "customer_name")
 
 
@@ -388,7 +393,12 @@ def delete_expired_backups(container_client, cutoff):
     for blob in container_client.list_blobs(
         name_starts_with=BACKUP_BLOB_PREFIX
     ):
-        if blob.creation_time and blob.creation_time < cutoff:
+        created = blob.creation_time
+
+        if (
+            created
+            and BACKUP_CLEANUP_NOT_BEFORE <= created < cutoff
+        ):
             container_client.delete_blob(blob.name)
             deleted += 1
 

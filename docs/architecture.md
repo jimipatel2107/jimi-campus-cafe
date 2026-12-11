@@ -225,9 +225,10 @@ flowchart LR
 
 - **Format:** one JSON array per night, every property of every order.
   Customer name and email are included only for orders 30 days old or newer.
-- **Retention:** 30 days. Each run deletes `orders-backup-*` files older than
-  that in both containers, and a lifecycle rule in Bicep does the same as a
-  backstop. So the oldest restore point is about 30 days ago. `overwrite=False`,
+- **Retention:** 30 days for backups created from 12 December 2026. Each run
+  deletes such `orders-backup-*` files once they are older than 30 days, in
+  both containers. Backups from before that date are kept. An optional Bicep
+  lifecycle rule (`enableBackupExpiry`, off by default) can do the same. `overwrite=False`,
   so a name collision fails instead of replacing a backup.
 - **Order of writes:** primary first, then DR. If the DR upload fails the
   function raises, the primary file already exists, and the error shows in
@@ -244,8 +245,9 @@ Known limits (honest list):
 
 - The primary storage account is `Standard_LRS` and blob soft delete is
   **off** (`storage.bicep`). Deleting a backup blob is permanent.
-- Backups older than 30 days are deleted, so you cannot restore to a point
-  more than about 30 days back. See [security.md S5](security.md#s5-fixed-backups-kept-personal-data-past-30-days).
+- Backups created from 12 December 2026 are deleted after 30 days, so from
+  mid-January 2027 you cannot restore to a point more than about 30 days back
+  (older pre-change backups excepted). See [security.md S5](security.md#s5-fixed-backups-kept-personal-data-past-30-days).
 - Only the primary storage account is in Bicep. The DR account, Function App,
   ACS, SWA and Entra app are configured by hand.
 - Queues are not backed up. Messages in flight during a regional outage are

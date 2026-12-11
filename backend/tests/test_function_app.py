@@ -1088,11 +1088,33 @@ def test_send_order_email_skips_missing_order(app_module):
 # BACKUP RETENTION TESTS (security.md S5)
 # --------------------------------------------------
 
-def fake_blob(name, days_old):
+LONG_AGO = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
+def fake_blob(name, days_old, now=None):
     blob = MagicMock()
     blob.name = name
-    blob.creation_time = datetime.now(timezone.utc) - timedelta(days=days_old)
+    blob.creation_time = (
+        (now or datetime.now(timezone.utc)) - timedelta(days=days_old)
+    )
     return blob
+
+
+def test_backup_cleanup_never_deletes_backups_from_before_the_change(app_module):
+    container = MagicMock()
+    cutoff_start = app_module.BACKUP_CLEANUP_NOT_BEFORE
+    container.list_blobs.return_value = [
+        # Existing backup from before the change: must be kept.
+        fake_blob("orders-backup-existing.json", 1, now=cutoff_start),
+        # Created after the change and now past 30 days: deleted.
+        fake_blob("orders-backup-new.json", -1, now=cutoff_start)
+    ]
+
+    cutoff = cutoff_start + timedelta(days=40)
+    deleted = app_module.delete_expired_backups(container, cutoff)
+
+    assert deleted == 1
+    container.delete_blob.assert_called_once_with("orders-backup-new.json")
 
 
 def run_backup(module, orders, primary_blobs=(), dr_blobs=()):
@@ -1107,7 +1129,9 @@ def run_backup(module, orders, primary_blobs=(), dr_blobs=()):
     dr_service = MagicMock()
     dr_service.get_container_client.return_value = dr_container
 
-    with patch.object(module, "BlobServiceClient", return_value=dr_service):
+    # Pretend the cleanup start date is long past, so day-old math works.
+    with patch.object(module, "BlobServiceClient", return_value=dr_service), \
+            patch.object(module, "BACKUP_CLEANUP_NOT_BEFORE", LONG_AGO):
         module.nightly_order_backup(MagicMock())
 
     return primary, dr_container
@@ -1185,7 +1209,7 @@ def test_backup_cleanup_failure_still_cleans_other_region_and_fails_run(app_modu
     try:
         with patch.object(
             app_module, "BlobServiceClient", return_value=dr_service
-        ):
+        ), patch.object(app_module, "BACKUP_CLEANUP_NOT_BEFORE", LONG_AGO):
             with pytest.raises(RuntimeError):
                 app_module.nightly_order_backup(MagicMock())
     finally:
