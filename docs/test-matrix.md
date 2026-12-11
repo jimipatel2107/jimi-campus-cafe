@@ -25,7 +25,7 @@ write what you actually saw in the Notes column. Do not mark Pass from memory.
 | ID | Check | How | Expected result | Screenshot | Result | Date |
 |---|---|---|---|---|---|---|
 | T-01 | Unit tests pass locally | `cd backend && python -m pytest tests -v` | `62 passed`, 0 failed | `T-01-pytest-local.png` | Pass (run by Claude, 62 passed in 0.28s, after the pricing / backup / 404 fixes) | 2026-12-11 |
-| T-02 | Unit tests pass in GitHub Actions | GitHub > Actions > "Campus Cafe Backend Tests" > latest run on `main` | Green tick, job `backend-tests` succeeded | `T-02-pytest-github-actions.png` | | |
+| T-02 | Unit tests pass in GitHub Actions | GitHub > Actions > "Campus Cafe Backend Tests" > latest run on `main` | Green tick, job `backend-tests` succeeded | `T-02-pytest-github-actions.png` | Pass | 2026-12-11 |
 
 > Note: the suite has 62 tests since the pricing, backup retention and 404
 > fixes. Use the number your own run shows.
@@ -34,13 +34,13 @@ write what you actually saw in the Notes column. Do not mark Pass from memory.
 
 | ID | Check | Steps | Expected result | Screenshot | Result | Date |
 |---|---|---|---|---|---|---|
-| C-01 | Website loads | Open `SWA` | Menu, cart, order form and "Track order" box are visible | `C-01-website-home.png` | | |
-| C-02 | Place an order | Add 2 Coffee and 1 Pizza, enter your name and **your real email**, submit | Message: "Thank you, \<name\>! Your order #XXXXXXXX has been placed. Total: $14.00" (2 × $3 + $8, computed by the server) | `C-02-order-placed.png` | | |
-| C-03 | Customer confirmation email | Open the inbox used in C-02 (check Junk/Spam) | Email "Campus Cafe order #XXXXXXXX: We received your order" with items and total | `C-03-email-customer-received.png` | | |
-| C-04 | Staff "new order" email | Open the inbox set as `STAFF_NOTIFICATION_EMAIL` | Email "New Campus Cafe order #XXXXXXXX ($…)" with customer name, email, items | `C-04-email-staff-new-order.png` | | |
-| C-05 | Track order | Paste the order ID from C-02 into "Track order" | "Order ID: XXXXXXXX \| Items: … \| Total: $… \| Status: Received" | `C-05-track-order-received.png` | | |
-| C-06 | Track a wrong ID | Enter `ZZZZZZZZ` in "Track order" | "Unable to find your order. Please check your Order ID." | `C-06-track-order-not-found.png` | | |
-| C-07 | Form validation | Submit with an empty cart, then with email `notanemail` | Error shown, no order ID is created | `C-07-form-validation.png` | | |
+| C-01 | Website loads | Open `SWA` | Menu, cart, order form and "Track order" box are visible | `C-01-website-home.png` | Pass | 2026-12-11 |
+| C-02 | Place an order | Add 2 Coffee and 1 Pizza, enter your name and **your real email**, submit | Message: "Thank you, \<name\>! Your order #XXXXXXXX has been placed. Total: $14.00" (2 × $3 + $8, computed by the server) | `C-02-order-placed.png` | Pass (order 31DC3D46, $14.00) | 2026-12-11 |
+| C-03 | Customer confirmation email | Open the inbox used in C-02 (check Junk/Spam) | Email "Campus Cafe order #XXXXXXXX: We received your order" with items and total | `C-03-email-customer-received.png` | Pass (landed in Spam, sender azurecomm.net) | 2026-12-11 |
+| C-04 | Staff "new order" email | Open the inbox set as `STAFF_NOTIFICATION_EMAIL` | Email "New Campus Cafe order #XXXXXXXX ($…)" with customer name, email, items | `C-04-email-staff-new-order.png` | Pass (landed in Spam, sender azurecomm.net) | 2026-12-11 |
+| C-05 | Track order | Paste the order ID from C-02 into "Track order" | "Order ID: XXXXXXXX \| Items: … \| Total: $… \| Status: Received" | `C-05-track-order-received.png` | Pass (31DC3D46, Received) | 2026-12-11 |
+| C-06 | Track a wrong ID | Enter `ZZZZZZZZ` in "Track order" | "Unable to find your order. Please check your Order ID." | `C-06-track-order-not-found.png` | Pass | 2026-12-11 |
+| C-07 | Form validation | Submit with an empty cart, then with email `notanemail` | Error shown, no order ID is created | `C-07-form-validation.png` | Pass (empty cart shown) | 2026-12-11 |
 
 **C-02, C-03 and C-04 must show the same order ID.** That is the proof that one
 order produced two emails. Example: page says `#4F2A9C1B`, customer email subject
