@@ -586,14 +586,25 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
 # --------------------------------------------------
 # 5. GET ALL ORDERS
 # GET /api/orders
+# FUNCTION KEY + ENTRA STAFF ROLE REQUIRED
 # --------------------------------------------------
 
 @app.route(
     route="orders",
     methods=["GET"],
-    auth_level=func.AuthLevel.ANONYMOUS
+    auth_level=func.AuthLevel.FUNCTION
 )
 def get_all_orders(req: func.HttpRequest) -> func.HttpResponse:
+
+    # Check staff role before retrieving orders.
+    if not has_staff_role(req):
+        return func.HttpResponse(
+            json.dumps({
+                "error": "Access denied. Campus Cafe Staff role required."
+            }),
+            status_code=403,
+            mimetype="application/json"
+        )
 
     try:
         entities = table_client.query_entities(
