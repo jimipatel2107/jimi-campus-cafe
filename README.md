@@ -114,5 +114,8 @@ The customer-facing website, backend APIs, storage integration, disaster recover
 
 Final validation of the administration order-status update workflow and notification workflow remains outstanding.
 
+## Documentation
+Design docs, diagrams, API reference, ADRs and runbooks are in [docs/](docs/README.md).
+
 ## Repository
 GitHub: [https://github.com/jimipatel2107/jimi-campus-cafe](https://github.com/jimipatel2107/jimi-campus-cafe)
