@@ -209,7 +209,7 @@ equals `CampusCafe.Staff`.
 
 | Function | Schedule (NCRONTAB, UTC) | Toronto time | What it does |
 |---|---|---|---|
-| `nightly_order_backup` | `0 0 3 * * *` | 22:00 EST / 23:00 EDT | Dumps every row of `CafeOrders` to `orders-backup-YYYY-MM-DD-HH-MM-SS.json` in both regions. |
+| `nightly_order_backup` | `0 0 3 * * *` | 22:00 EST / 23:00 EDT | Dumps every row of `CafeOrders` to `orders-backup-YYYY-MM-DD-HH-MM-SS.json` in both regions (without name and email for orders older than 30 days), then deletes backup files older than 30 days in both regions. |
 | `purge_old_customer_data` | `0 0 4 * * *` | 23:00 EST / 00:00 EDT | Removes `customer_name` and `customer_email` from orders older than 30 days (`UpdateMode.REPLACE`). |
 
 ## 6. Backup and disaster recovery
@@ -223,8 +223,12 @@ flowchart LR
     P -. restore runbook .-> R
 ```
 
-- **Format:** one JSON array per night, every property of every order
-  (including customer name and email when not yet purged). `overwrite=False`,
+- **Format:** one JSON array per night, every property of every order.
+  Customer name and email are included only for orders 30 days old or newer.
+- **Retention:** 30 days for backups created from 12 December 2026. Each run
+  deletes such `orders-backup-*` files once they are older than 30 days, in
+  both containers. Backups from before that date are kept. An optional Bicep
+  lifecycle rule (`enableBackupExpiry`, off by default) can do the same. `overwrite=False`,
   so a name collision fails instead of replacing a backup.
 - **Order of writes:** primary first, then DR. If the DR upload fails the
   function raises, the primary file already exists, and the error shows in
@@ -241,9 +245,9 @@ Known limits (honest list):
 
 - The primary storage account is `Standard_LRS` and blob soft delete is
   **off** (`storage.bicep`). Deleting a backup blob is permanent.
-- There is no lifecycle rule. Backups accumulate forever, and every backup
-  older than 30 days still contains customer names and emails that the purge
-  removed from the live table. See [security.md](security.md#5-data-retention).
+- Backups created from 12 December 2026 are deleted after 30 days, so from
+  mid-January 2027 you cannot restore to a point more than about 30 days back
+  (older pre-change backups excepted). See [security.md S5](security.md#s5-fixed-backups-kept-personal-data-past-30-days).
 - Only the primary storage account is in Bicep. The DR account, Function App,
   ACS, SWA and Entra app are configured by hand.
 - Queues are not backed up. Messages in flight during a regional outage are

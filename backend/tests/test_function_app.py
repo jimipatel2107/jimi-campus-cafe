@@ -4,9 +4,11 @@ import importlib
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from azure.core.exceptions import ResourceNotFoundError
 
 
 # --------------------------------------------------
@@ -85,7 +87,7 @@ def valid_order_payload(items=None):
         "items": items if items is not None else [
             {
                 "name": "Coffee",
-                "price": 5,
+                "price": 3,
                 "quantity": 1
             }
         ]
@@ -184,7 +186,7 @@ def test_create_order_rejects_negative_price(app_module):
 
 def test_create_order_rejects_zero_quantity(app_module):
     payload = valid_order_payload([
-        {"name": "Coffee", "price": 5, "quantity": 0}
+        {"name": "Coffee", "price": 3, "quantity": 0}
     ])
 
     response = make_request(
@@ -229,7 +231,7 @@ def test_create_order_rejects_invalid_json(app_module):
 
 def test_create_order_rejects_missing_item_name(app_module):
     payload = valid_order_payload([
-        {"price": 5, "quantity": 1}
+        {"price": 3, "quantity": 1}
     ])
 
     response = make_request(
@@ -255,7 +257,7 @@ def test_create_order_rejects_invalid_price_type(app_module):
 
 def test_create_order_rejects_invalid_quantity_type(app_module):
     payload = valid_order_payload([
-        {"name": "Coffee", "price": 5, "quantity": "abc"}
+        {"name": "Coffee", "price": 3, "quantity": "abc"}
     ])
 
     response = make_request(
@@ -657,7 +659,7 @@ def test_invalid_status_does_not_send_notification(app_module):
 
 def test_create_order_rejects_negative_quantity(app_module):
     payload = valid_order_payload([
-        {"name": "Coffee", "price": 5, "quantity": -1}
+        {"name": "Coffee", "price": 3, "quantity": -1}
     ])
 
     response = make_request(
@@ -670,7 +672,7 @@ def test_create_order_rejects_negative_quantity(app_module):
 
 def test_create_order_rejects_decimal_quantity(app_module):
     payload = valid_order_payload([
-        {"name": "Coffee", "price": 5, "quantity": 1.5}
+        {"name": "Coffee", "price": 3, "quantity": 1.5}
     ])
 
     response = make_request(
@@ -881,3 +883,339 @@ def test_staff_not_emailed_on_status_changes(app_module):
         )
 
     assert email_client.begin_send.call_count == 1
+
+
+# --------------------------------------------------
+# SERVER-SIDE PRICING TESTS (security.md S1)
+# --------------------------------------------------
+
+def create_order_with_items(module, items):
+    module.table_client.create_entity.reset_mock()
+    module.queue_client.send_message.reset_mock()
+
+    response = make_request(
+        module, "POST", "/api/orders",
+        json.dumps(valid_order_payload(items)).encode()
+    )
+
+    return response, json.loads(response.get_body())
+
+
+def test_create_order_total_comes_from_server_menu(app_module):
+    response, body = create_order_with_items(app_module, [
+        {"name": "Coffee", "quantity": 2},
+        {"name": "Sandwich", "quantity": 1},
+        {"name": "Pizza", "quantity": 3}
+    ])
+
+    # 2 x $3 + 1 x $6 + 3 x $8 = $36
+    assert response.status_code == 201
+    assert body["total"] == 36.0
+
+    saved = app_module.table_client.create_entity.call_args.kwargs["entity"]
+    assert saved["total"] == 36.0
+    assert json.loads(saved["items"]) == [
+        {"name": "Coffee", "price": 3.0, "quantity": 2},
+        {"name": "Sandwich", "price": 6.0, "quantity": 1},
+        {"name": "Pizza", "price": 8.0, "quantity": 3}
+    ]
+
+    queued = json.loads(app_module.queue_client.send_message.call_args.args[0])
+    assert queued["total"] == 36.0
+
+
+def test_create_order_rejects_cheaper_price_than_menu(app_module):
+    # The attack from security.md S1: ten items at one cent each.
+    response, body = create_order_with_items(app_module, [
+        {"name": "Pizza", "price": 0.01, "quantity": 10}
+    ])
+
+    assert response.status_code == 400
+    assert "$8.00" in body["error"]
+    app_module.table_client.create_entity.assert_not_called()
+
+
+def test_create_order_rejects_unknown_item(app_module):
+    response, body = create_order_with_items(app_module, [
+        {"name": "Latte", "price": 4.5, "quantity": 1}
+    ])
+
+    assert response.status_code == 400
+    assert body["error"] == "Unknown menu item"
+    app_module.table_client.create_entity.assert_not_called()
+
+
+def test_create_order_matches_menu_name_case_insensitively(app_module):
+    response, body = create_order_with_items(app_module, [
+        {"name": "  coffee ", "price": 3, "quantity": 1}
+    ])
+
+    assert response.status_code == 201
+    saved = app_module.table_client.create_entity.call_args.kwargs["entity"]
+    assert json.loads(saved["items"])[0]["name"] == "Coffee"
+
+
+def test_create_order_merges_repeated_items(app_module):
+    # The website sends one line per click.
+    response, body = create_order_with_items(app_module, [
+        {"name": "Coffee", "price": 3.00, "quantity": 1},
+        {"name": "Coffee", "price": 3.00, "quantity": 1},
+        {"name": "Pizza", "price": 8.00, "quantity": 1}
+    ])
+
+    assert response.status_code == 201
+    assert body["total"] == 14.0
+    saved = app_module.table_client.create_entity.call_args.kwargs["entity"]
+    assert json.loads(saved["items"]) == [
+        {"name": "Coffee", "price": 3.0, "quantity": 2},
+        {"name": "Pizza", "price": 8.0, "quantity": 1}
+    ]
+
+
+def test_create_order_rejects_quantity_over_limit(app_module):
+    response, body = create_order_with_items(app_module, [
+        {"name": "Coffee", "quantity": 15},
+        {"name": "Coffee", "quantity": 6}
+    ])
+
+    assert response.status_code == 400
+    assert "at most 20" in body["error"]
+
+
+def test_create_order_rejects_too_many_lines(app_module):
+    response, body = create_order_with_items(
+        app_module,
+        [{"name": "Coffee", "quantity": 1}] * 51
+    )
+
+    assert response.status_code == 400
+    assert body["error"] == "Too many items in one order"
+
+
+def test_create_order_rejects_string_quantity(app_module):
+    response, body = create_order_with_items(app_module, [
+        {"name": "Coffee", "quantity": "2"}
+    ])
+
+    assert response.status_code == 400
+    assert body["error"] == "Invalid item quantity"
+
+
+# --------------------------------------------------
+# MISSING ORDER TESTS
+# --------------------------------------------------
+
+def test_update_order_returns_404_for_missing_order(app_module):
+    app_module.table_client.get_entity.side_effect = ResourceNotFoundError(
+        "Not found"
+    )
+    app_module.table_client.update_entity.reset_mock()
+    app_module.notification_queue_client.send_message.reset_mock()
+
+    try:
+        response = make_request(
+            app_module,
+            "POST",
+            "/api/orders/123/status",
+            json.dumps({"status": "Preparing"}).encode(),
+            route_params={"order_id": "123"}
+        )
+    finally:
+        app_module.table_client.get_entity.side_effect = None
+
+    assert response.status_code == 404
+    assert json.loads(response.get_body())["error"] == "Order not found"
+    app_module.table_client.update_entity.assert_not_called()
+    app_module.notification_queue_client.send_message.assert_not_called()
+
+
+def test_update_order_still_returns_500_on_storage_failure(app_module):
+    app_module.table_client.get_entity.side_effect = Exception("Storage down")
+
+    try:
+        response = make_request(
+            app_module,
+            "POST",
+            "/api/orders/123/status",
+            json.dumps({"status": "Preparing"}).encode(),
+            route_params={"order_id": "123"}
+        )
+    finally:
+        app_module.table_client.get_entity.side_effect = None
+
+    assert response.status_code == 500
+
+
+def test_update_missing_order_without_staff_role_is_403_not_404(app_module):
+    # Callers without the role must not learn whether an order exists.
+    app_module.table_client.get_entity.side_effect = ResourceNotFoundError(
+        "Not found"
+    )
+
+    try:
+        request = app_module.func.HttpRequest(
+            method="POST",
+            url="/api/orders/NOPE/status",
+            headers={},
+            params={},
+            route_params={"order_id": "NOPE"},
+            body=json.dumps({"status": "Preparing"}).encode()
+        )
+        response = app_module.update_order_status(request)
+    finally:
+        app_module.table_client.get_entity.side_effect = None
+
+    assert response.status_code == 403
+
+
+def test_send_order_email_skips_missing_order(app_module):
+    app_module.table_client.get_entity.side_effect = ResourceNotFoundError(
+        "Not found"
+    )
+
+    try:
+        # Must return normally so the message is not retried into notify-poison.
+        app_module.send_order_email(
+            make_queue_message(
+                app_module, {"order_id": "GONE1234", "status": "Received"}
+            )
+        )
+    finally:
+        app_module.table_client.get_entity.side_effect = None
+
+
+# --------------------------------------------------
+# BACKUP RETENTION TESTS (security.md S5)
+# --------------------------------------------------
+
+LONG_AGO = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
+def fake_blob(name, days_old, now=None):
+    blob = MagicMock()
+    blob.name = name
+    blob.creation_time = (
+        (now or datetime.now(timezone.utc)) - timedelta(days=days_old)
+    )
+    return blob
+
+
+def test_backup_cleanup_never_deletes_backups_from_before_the_change(app_module):
+    container = MagicMock()
+    cutoff_start = app_module.BACKUP_CLEANUP_NOT_BEFORE
+    container.list_blobs.return_value = [
+        # Existing backup from before the change: must be kept.
+        fake_blob("orders-backup-existing.json", 1, now=cutoff_start),
+        # Created after the change and now past 30 days: deleted.
+        fake_blob("orders-backup-new.json", -1, now=cutoff_start)
+    ]
+
+    cutoff = cutoff_start + timedelta(days=40)
+    deleted = app_module.delete_expired_backups(container, cutoff)
+
+    assert deleted == 1
+    container.delete_blob.assert_called_once_with("orders-backup-new.json")
+
+
+def run_backup(module, orders, primary_blobs=(), dr_blobs=()):
+    module.table_client.query_entities.return_value = orders
+
+    primary = module.backup_container_client
+    primary.reset_mock()
+    primary.list_blobs.return_value = list(primary_blobs)
+
+    dr_container = MagicMock()
+    dr_container.list_blobs.return_value = list(dr_blobs)
+    dr_service = MagicMock()
+    dr_service.get_container_client.return_value = dr_container
+
+    # Pretend the cleanup start date is long past, so day-old math works.
+    with patch.object(module, "BlobServiceClient", return_value=dr_service), \
+            patch.object(module, "BACKUP_CLEANUP_NOT_BEFORE", LONG_AGO):
+        module.nightly_order_backup(MagicMock())
+
+    return primary, dr_container
+
+
+def test_backup_leaves_out_customer_data_older_than_30_days(app_module):
+    old = {
+        "PartitionKey": "CampusCafe",
+        "RowKey": "OLD00001",
+        "created_at": (
+            datetime.now(timezone.utc) - timedelta(days=31)
+        ).isoformat(),
+        "customer_name": "Old Customer",
+        "customer_email": "old@example.com",
+        "total": 3.0
+    }
+    recent = {
+        "PartitionKey": "CampusCafe",
+        "RowKey": "NEW00001",
+        "created_at": (
+            datetime.now(timezone.utc) - timedelta(days=2)
+        ).isoformat(),
+        "customer_name": "New Customer",
+        "customer_email": "new@example.com",
+        "total": 6.0
+    }
+
+    primary, dr_container = run_backup(app_module, [old, recent])
+
+    for container in (primary, dr_container):
+        saved = json.loads(container.upload_blob.call_args.kwargs["data"])
+        by_id = {row["RowKey"]: row for row in saved}
+
+        assert "customer_name" not in by_id["OLD00001"]
+        assert "customer_email" not in by_id["OLD00001"]
+        assert by_id["OLD00001"]["total"] == 3.0
+        assert by_id["NEW00001"]["customer_email"] == "new@example.com"
+
+
+def test_backup_deletes_backups_older_than_30_days_in_both_regions(app_module):
+    primary, dr_container = run_backup(
+        app_module,
+        [],
+        primary_blobs=[
+            fake_blob("orders-backup-old.json", 31),
+            fake_blob("orders-backup-recent.json", 29)
+        ],
+        dr_blobs=[
+            fake_blob("orders-backup-old.json", 45),
+            fake_blob("orders-backup-recent.json", 1)
+        ]
+    )
+
+    primary.list_blobs.assert_called_once_with(
+        name_starts_with="orders-backup-"
+    )
+    primary.delete_blob.assert_called_once_with("orders-backup-old.json")
+    dr_container.delete_blob.assert_called_once_with("orders-backup-old.json")
+
+
+def test_backup_cleanup_failure_still_cleans_other_region_and_fails_run(app_module):
+    app_module.table_client.query_entities.return_value = []
+
+    primary = app_module.backup_container_client
+    primary.reset_mock()
+    primary.list_blobs.side_effect = Exception("List failed")
+
+    dr_container = MagicMock()
+    dr_container.list_blobs.return_value = [
+        fake_blob("orders-backup-old.json", 40)
+    ]
+    dr_service = MagicMock()
+    dr_service.get_container_client.return_value = dr_container
+
+    try:
+        with patch.object(
+            app_module, "BlobServiceClient", return_value=dr_service
+        ), patch.object(app_module, "BACKUP_CLEANUP_NOT_BEFORE", LONG_AGO):
+            with pytest.raises(RuntimeError):
+                app_module.nightly_order_backup(MagicMock())
+    finally:
+        primary.list_blobs.side_effect = None
+
+    # New backups were written before cleanup started.
+    primary.upload_blob.assert_called_once()
+    dr_container.upload_blob.assert_called_once()
+    dr_container.delete_blob.assert_called_once_with("orders-backup-old.json")

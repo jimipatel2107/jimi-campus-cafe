@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Campus Cafe live API checks (rows P-01 to P-10 in docs/test-matrix.md).
+# Campus Cafe live API checks (rows P-01 to P-12 in docs/test-matrix.md).
 #
 # Safe to run any time:
 #   - needs no secrets
@@ -47,9 +47,11 @@ check P-03 401 "List orders without key"            "$API/orders"
 check P-04 401 "Update status without key"          -X POST "${JSON[@]}" -d '{"status":"Preparing"}' "$API/orders/$FAKE_ID/status"
 check P-05 401 "Update status with wrong key"       -X POST "${JSON[@]}" -H 'x-functions-key: wrong' -d '{"status":"Preparing"}' "$API/orders/$FAKE_ID/status"
 check P-06 400 "Create order with empty cart"       -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"test@example.com","items":[]}' "$API/orders"
-check P-07 400 "Create order with invalid email"    -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"notanemail","items":[{"name":"Latte","price":4,"quantity":1}]}' "$API/orders"
-check P-08 400 "Create order with negative price"   -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"test@example.com","items":[{"name":"Latte","price":-4,"quantity":1}]}' "$API/orders"
+check P-07 400 "Create order with invalid email"    -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"notanemail","items":[{"name":"Coffee","price":3,"quantity":1}]}' "$API/orders"
+check P-08 400 "Create order with negative price"   -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"test@example.com","items":[{"name":"Coffee","price":-4,"quantity":1}]}' "$API/orders"
 check P-09 400 "Create order with non-JSON body"    -X POST "${JSON[@]}" -d 'hello' "$API/orders"
+check P-11 400 "Create order with item not on menu" -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"test@example.com","items":[{"name":"Latte","quantity":1}]}' "$API/orders"
+check P-12 400 "Create order with a cheaper price"  -X POST "${JSON[@]}" -d '{"customer_name":"Test","customer_email":"test@example.com","items":[{"name":"Pizza","price":0.01,"quantity":10}]}' "$API/orders"
 
 if [ -n "${CAMPUS_CAFE_FUNCTION_KEY:-}" ]; then
     check P-10 403 "List orders with key but no staff role" -H "x-functions-key: ${CAMPUS_CAFE_FUNCTION_KEY}" "$API/orders"

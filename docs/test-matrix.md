@@ -24,18 +24,18 @@ write what you actually saw in the Notes column. Do not mark Pass from memory.
 
 | ID | Check | How | Expected result | Screenshot | Result | Date |
 |---|---|---|---|---|---|---|
-| T-01 | Unit tests pass locally | `cd backend && python -m pytest tests -v` | `46 passed`, 0 failed | `T-01-pytest-local.png` | Pass (run by Claude, 46 passed in 0.81s) | 2026-12-11 |
+| T-01 | Unit tests pass locally | `cd backend && python -m pytest tests -v` | `62 passed`, 0 failed | `T-01-pytest-local.png` | Pass (run by Claude, 62 passed in 0.28s, after the pricing / backup / 404 fixes) | 2026-12-11 |
 | T-02 | Unit tests pass in GitHub Actions | GitHub > Actions > "Campus Cafe Backend Tests" > latest run on `main` | Green tick, job `backend-tests` succeeded | `T-02-pytest-github-actions.png` | | |
 
-> Note: the main README still says "40 tests passed". The suite now has 46.
-> Use the number your own run shows.
+> Note: the suite has 62 tests since the pricing, backup retention and 404
+> fixes. Use the number your own run shows.
 
 ## 2. Customer flow (website)
 
 | ID | Check | Steps | Expected result | Screenshot | Result | Date |
 |---|---|---|---|---|---|---|
 | C-01 | Website loads | Open `SWA` | Menu, cart, order form and "Track order" box are visible | `C-01-website-home.png` | | |
-| C-02 | Place an order | Add 2 items, enter your name and **your real email**, submit | Message: "Thank you, \<name\>! Your order #XXXXXXXX has been placed. Total: $…" | `C-02-order-placed.png` | | |
+| C-02 | Place an order | Add 2 Coffee and 1 Pizza, enter your name and **your real email**, submit | Message: "Thank you, \<name\>! Your order #XXXXXXXX has been placed. Total: $14.00" (2 × $3 + $8, computed by the server) | `C-02-order-placed.png` | | |
 | C-03 | Customer confirmation email | Open the inbox used in C-02 (check Junk/Spam) | Email "Campus Cafe order #XXXXXXXX: We received your order" with items and total | `C-03-email-customer-received.png` | | |
 | C-04 | Staff "new order" email | Open the inbox set as `STAFF_NOTIFICATION_EMAIL` | Email "New Campus Cafe order #XXXXXXXX ($…)" with customer name, email, items | `C-04-email-staff-new-order.png` | | |
 | C-05 | Track order | Paste the order ID from C-02 into "Track order" | "Order ID: XXXXXXXX \| Items: … \| Total: $… \| Status: Received" | `C-05-track-order-received.png` | | |
@@ -74,9 +74,12 @@ the terminal output. The script needs **no secrets** and creates **no orders**.
 | P-05 | Same as P-04 with key `wrong` | 401 | A wrong key is rejected | `P-api-checks.png` | | |
 | P-06 | `POST API/orders` with empty cart | 400, `Your cart is empty or invalid` | Server-side validation, not just the web form | `P-api-checks.png` | | |
 | P-07 | `POST API/orders` with email `notanemail` | 400, `A valid customer email is required` | Server-side validation | `P-api-checks.png` | | |
-| P-08 | `POST API/orders` with price `-4` | 400, `Invalid item price` | Customer cannot set a negative price | `P-api-checks.png` | | |
+| P-08 | `POST API/orders` with Coffee at price `-4` | 400, `Invalid item price` | Customer cannot set a negative price | `P-api-checks.png` | | |
 | P-09 | `POST API/orders` with body `hello` | 400 | Bad JSON is rejected cleanly, no 500 | `P-api-checks.png` | | |
 | P-10 | `GET API/orders` with the **real key but no Microsoft token** (optional, see script) | 403, `Campus Cafe Staff role required` | The key alone is not enough; the staff role is also required | `P-10-api-key-without-role-403.png` | | |
+| P-11 | `POST API/orders` with item `Latte` | 400, `Unknown menu item` | Only items on the server menu can be ordered (security S1) | `P-api-checks.png` | | |
+| P-12 | `POST API/orders` with 10 Pizza at price `0.01` | 400, `The price of Pizza is $8.00…` | The browser cannot set its own price (security S1) | `P-api-checks.png` | | |
+| P-13 | Admin page: change status of an order ID that does not exist (or `POST API/orders/ZZZZZZZZ/status` with the real key **and** a staff token) | 404, `Order not found` | A missing order is reported as missing, not as a server error | `P-13-status-missing-order-404.png` | | |
 
 P-10 is the strongest security proof: it shows that even someone who has
 the Function key cannot read orders without the staff role. The script only runs
@@ -94,8 +97,10 @@ into any file, and crop or blur it if it appears in the screenshot.
 | Z-05 | Staff role exists | Entra ID > Enterprise applications > your app > Users and groups | Your account assigned role `CampusCafe.Staff` | `Z-05-entra-staff-role.png` | | |
 | Z-06 | Function App auth on | Function App > Authentication | Microsoft provider, "Allow unauthenticated access" | `Z-06-function-auth.png` | | |
 | Z-07 | No secrets in code | Function App > Environment variables | `ACS_CONNECTION_STRING`, `EMAIL_SENDER_ADDRESS` exist as app settings (**values hidden**) | `Z-07-app-settings-hidden.png` | | |
-| Z-08 | Nightly backup | Storage > Containers > `campuscafe-backups` | `orders-backup-YYYY-MM-DD-03-00-xx.json` files from recent nights | `Z-08-backup-blobs.png` | | |
+| Z-08 | Nightly backup | Storage > Containers > `campuscafe-backups` | `orders-backup-YYYY-MM-DD-03-00-xx.json` files from recent nights. From mid-January 2027, no file created after 12 Dec 2026 is older than 30 days | `Z-08-backup-blobs.png` | | |
 | Z-09 | DR backup copy | DR storage account > `campuscafe-dr-backups` | Same file names as Z-08 | `Z-09-dr-backup-blobs.png` | | |
+| Z-10 | Backup lifecycle rule | Both storage accounts > Data management > Lifecycle management | Off by default. Only present if the Bicep is deployed with `enableBackupExpiry = true`; then rule `expire-order-backups`, delete base blobs 30 days after creation | `Z-10-backup-lifecycle-rule.png` | | |
+| Z-11 | Backup cleanup ran | Function App > Logs (or App Insights) for `nightly_order_backup` | Trace "Deleted N expired primary backups older than 30 days" and the same for disaster recovery | `Z-11-backup-cleanup-log.png` | | |
 
 ---
 
@@ -106,5 +111,5 @@ into any file, and crop or blur it if it appears in the screenshot.
 | 1. Automated tests | 2 | 1 |
 | 2. Customer flow | 7 | |
 | 3. Admin and security | 8 | |
-| 4. API checks | 10 | |
-| 5. Azure portal | 9 | |
+| 4. API checks | 13 | |
+| 5. Azure portal | 11 | |

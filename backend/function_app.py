@@ -10,6 +10,7 @@ import math
 import re
 
 from datetime import datetime, timezone, timedelta
+from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import DefaultAzureCredential
 from azure.data.tables import TableServiceClient, UpdateMode
 from azure.storage.queue import QueueServiceClient
@@ -165,6 +166,118 @@ def has_staff_role(req: func.HttpRequest) -> bool:
 
 
 # --------------------------------------------------
+# MENU AND SERVER-SIDE PRICING
+# Prices are in cents and are the only source of truth for totals.
+# Keep in sync with the buttons in frontend/index.html.
+# --------------------------------------------------
+
+MENU_PRICES_CENTS = {
+    "Coffee": 300,
+    "Sandwich": 600,
+    "Pizza": 800
+}
+
+MAX_ORDER_LINES = 50
+MAX_ITEM_QUANTITY = 20
+
+_MENU_LOOKUP = {name.lower(): name for name in MENU_PRICES_CENTS}
+
+
+def price_order_items(items):
+    """
+    Price a cart using the server-side menu.
+
+    The browser may send "price", but it is never used for the total.
+    If it is sent, it must match the menu price, so a stale or edited
+    page is rejected instead of silently charging a different amount.
+
+    Returns (order_items, total, error). On success error is None and
+    order_items has one entry per menu item with merged quantities.
+    """
+
+    if len(items) > MAX_ORDER_LINES:
+        return None, None, "Too many items in one order"
+
+    quantities = {}
+
+    for item in items:
+
+        if not isinstance(item, dict):
+            return None, None, "Invalid item data"
+
+        raw_name = item.get("name")
+
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            return None, None, "Product name is required"
+
+        name = _MENU_LOOKUP.get(raw_name.strip().lower())
+
+        if name is None:
+            return None, None, "Unknown menu item"
+
+        menu_cents = MENU_PRICES_CENTS[name]
+
+        if "price" in item:
+            raw_price = item["price"]
+
+            if (
+                isinstance(raw_price, bool)
+                or not isinstance(raw_price, (int, float))
+                or not math.isfinite(raw_price)
+                or raw_price <= 0
+            ):
+                return None, None, "Invalid item price"
+
+            if round(raw_price * 100) != menu_cents:
+                return None, None, (
+                    f"The price of {name} is ${menu_cents / 100:.2f}. "
+                    "Please refresh the menu and try again."
+                )
+
+        raw_quantity = item.get("quantity", 1)
+
+        if isinstance(raw_quantity, bool):
+            return None, None, "Invalid item quantity"
+
+        if isinstance(raw_quantity, float):
+            if (
+                not math.isfinite(raw_quantity)
+                or not raw_quantity.is_integer()
+            ):
+                return None, None, "Invalid item quantity"
+        elif not isinstance(raw_quantity, int):
+            return None, None, "Invalid item quantity"
+
+        quantity = int(raw_quantity)
+
+        if quantity <= 0:
+            return None, None, "Invalid item quantity"
+
+        quantities[name] = quantities.get(name, 0) + quantity
+
+        if quantities[name] > MAX_ITEM_QUANTITY:
+            return None, None, (
+                f"You can order at most {MAX_ITEM_QUANTITY} of each item"
+            )
+
+    order_items = [
+        {
+            "name": name,
+            "price": MENU_PRICES_CENTS[name] / 100,
+            "quantity": quantity
+        }
+        for name, quantity in quantities.items()
+    ]
+
+    total_cents = sum(
+        MENU_PRICES_CENTS[name] * quantity
+        for name, quantity in quantities.items()
+    )
+
+    return order_items, total_cents / 100, None
+
+
+# --------------------------------------------------
 # HELPER FUNCTIONS
 # --------------------------------------------------
 
@@ -220,6 +333,78 @@ def send_notification(order_id, status):
         order_id,
         status
     )
+
+
+# --------------------------------------------------
+# DATA RETENTION
+# --------------------------------------------------
+
+# Customer name and email are removed from orders older than this.
+CUSTOMER_DATA_RETENTION_DAYS = 30
+
+# Backup files older than this are deleted from both backup containers.
+# infrastructure/ also sets a blob lifecycle rule with the same value.
+BACKUP_RETENTION_DAYS = 30
+
+BACKUP_BLOB_PREFIX = "orders-backup-"
+
+# Only backups created on or after this date are ever deleted
+# automatically. Backups that existed before this change are left
+# alone; deleting them is a separate, manual decision.
+BACKUP_CLEANUP_NOT_BEFORE = datetime(2026, 12, 12, tzinfo=timezone.utc)
+
+CUSTOMER_FIELDS = ("customer_email", "customer_name")
+
+
+def parse_created_at(entity):
+    """Return the order creation time as an aware datetime, or None."""
+
+    created_at = entity.get("created_at")
+
+    if not created_at:
+        return None
+
+    try:
+        order_date = datetime.fromisoformat(
+            created_at.replace("Z", "+00:00")
+        )
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+    if order_date.tzinfo is None:
+        order_date = order_date.replace(tzinfo=timezone.utc)
+
+    return order_date
+
+
+def without_customer_data(entity):
+    return {
+        key: value
+        for key, value in entity.items()
+        if key not in CUSTOMER_FIELDS
+    }
+
+
+def delete_expired_backups(container_client, cutoff):
+    """Delete backup blobs created before cutoff. Returns the count."""
+
+    deleted = 0
+
+    for blob in container_client.list_blobs(
+        name_starts_with=BACKUP_BLOB_PREFIX
+    ):
+        created = blob.creation_time
+
+        if (
+            created
+            and BACKUP_CLEANUP_NOT_BEFORE <= created < cutoff
+        ):
+            container_client.delete_blob(blob.name)
+            deleted += 1
+
+            logging.info("Expired backup deleted: %s", blob.name)
+
+    return deleted
 
 
 # --------------------------------------------------
@@ -304,73 +489,14 @@ def create_order(req: func.HttpRequest) -> func.HttpResponse:
                 mimetype="application/json"
             )
 
-        total = 0
+        order_items, total, item_error = price_order_items(items)
 
-        for item in items:
-
-            if not isinstance(item, dict):
-                return func.HttpResponse(
-                    json.dumps({"error": "Invalid item data"}),
-                    status_code=400,
-                    mimetype="application/json"
-                )
-
-            name = item.get("name")
-
-            if not isinstance(name, str) or not name.strip():
-                return func.HttpResponse(
-                    json.dumps({"error": "Product name is required"}),
-                    status_code=400,
-                    mimetype="application/json"
-                )
-
-            raw_price = item.get("price", 0)
-            raw_quantity = item.get("quantity", 1)
-
-            if isinstance(raw_price, bool):
-                return func.HttpResponse(
-                    json.dumps({"error": "Invalid item price"}),
-                    status_code=400,
-                    mimetype="application/json"
-                )
-
-            if isinstance(raw_quantity, bool):
-                return func.HttpResponse(
-                    json.dumps({"error": "Invalid item quantity"}),
-                    status_code=400,
-                    mimetype="application/json"
-                )
-
-            price = float(raw_price)
-
-            if not math.isfinite(price) or price <= 0:
-                return func.HttpResponse(
-                    json.dumps({"error": "Invalid item price"}),
-                    status_code=400,
-                    mimetype="application/json"
-                )
-
-            if isinstance(raw_quantity, float):
-                if (
-                    not math.isfinite(raw_quantity)
-                    or not raw_quantity.is_integer()
-                ):
-                    return func.HttpResponse(
-                        json.dumps({"error": "Invalid item quantity"}),
-                        status_code=400,
-                        mimetype="application/json"
-                    )
-
-            quantity = int(raw_quantity)
-
-            if quantity <= 0:
-                return func.HttpResponse(
-                    json.dumps({"error": "Invalid item quantity"}),
-                    status_code=400,
-                    mimetype="application/json"
-                )
-
-            total += price * quantity
+        if item_error:
+            return func.HttpResponse(
+                json.dumps({"error": item_error}),
+                status_code=400,
+                mimetype="application/json"
+            )
 
         order_id = str(uuid.uuid4())[:8].upper()
         created_at = datetime.now(timezone.utc).isoformat()
@@ -380,7 +506,7 @@ def create_order(req: func.HttpRequest) -> func.HttpResponse:
             "RowKey": order_id,
             "customer_name": customer_name,
             "customer_email": customer_email,
-            "items": json.dumps(items),
+            "items": json.dumps(order_items),
             "total": total,
             "status": "Received",
             "created_at": created_at
@@ -390,7 +516,7 @@ def create_order(req: func.HttpRequest) -> func.HttpResponse:
 
         queue_message = {
             "order_id": order_id,
-            "items": items,
+            "items": order_items,
             "total": total
         }
 
@@ -519,10 +645,17 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
                 mimetype="application/json"
             )
 
-        entity = table_client.get_entity(
-            partition_key="CampusCafe",
-            row_key=order_id
-        )
+        try:
+            entity = table_client.get_entity(
+                partition_key="CampusCafe",
+                row_key=order_id
+            )
+        except ResourceNotFoundError:
+            return func.HttpResponse(
+                json.dumps({"error": "Order not found"}),
+                status_code=404,
+                mimetype="application/json"
+            )
 
         current_status = entity.get("status", "Received")
 
@@ -735,13 +868,26 @@ def nightly_order_backup(timer: func.TimerRequest):
             query_filter="PartitionKey eq 'CampusCafe'"
         )
 
-        orders = [
-            dict(entity)
-            for entity in entities
-        ]
-
         # Generate backup filename
         backup_time = datetime.now(timezone.utc)
+
+        # The purge runs after this job, so orders that just crossed the
+        # 30-day line still have customer details in the table. Leave
+        # them out so a backup never holds data the purge would remove.
+        customer_cutoff = backup_time - timedelta(
+            days=CUSTOMER_DATA_RETENTION_DAYS
+        )
+
+        orders = []
+
+        for entity in entities:
+            order_date = parse_created_at(entity)
+
+            if order_date is not None and order_date < customer_cutoff:
+                orders.append(without_customer_data(entity))
+            else:
+                orders.append(dict(entity))
+
         timestamp = backup_time.strftime("%Y-%m-%d-%H-%M-%S")
 
         backup_filename = f"orders-backup-{timestamp}.json"
@@ -809,6 +955,36 @@ def nightly_order_backup(timer: func.TimerRequest):
             backup_filename
         )
 
+        # ------------------------------------------
+        # BACKUP RETENTION - DELETE FILES PAST 30 DAYS
+        # Runs only after both new backups exist.
+        # ------------------------------------------
+
+        backup_cutoff = backup_time - timedelta(days=BACKUP_RETENTION_DAYS)
+        cleanup_failed = False
+
+        for label, container in (
+            ("primary", backup_container_client),
+            ("disaster recovery", dr_container_client)
+        ):
+            try:
+                deleted = delete_expired_backups(container, backup_cutoff)
+
+                logging.info(
+                    "Deleted %s expired %s backups older than %s days",
+                    deleted,
+                    label,
+                    BACKUP_RETENTION_DAYS
+                )
+            except Exception:
+                logging.exception(
+                    "Could not delete expired %s backups", label
+                )
+                cleanup_failed = True
+
+        if cleanup_failed:
+            raise RuntimeError("Expired backup cleanup failed")
+
     except Exception:
         logging.exception(
             "Campus Cafe nightly backup failed"
@@ -834,7 +1010,9 @@ def purge_old_customer_data(timer: func.TimerRequest):
     try:
         logging.info("Starting 30-day customer data purge")
 
-        cutoff_date = datetime.now(timezone.utc) - timedelta(days=30)
+        cutoff_date = datetime.now(timezone.utc) - timedelta(
+            days=CUSTOMER_DATA_RETENTION_DAYS
+        )
 
         entities = table_client.query_entities(
             query_filter="PartitionKey eq 'CampusCafe'"
@@ -1050,10 +1228,19 @@ def send_order_email(message: func.QueueMessage):
         )
         return
 
-    entity = table_client.get_entity(
-        partition_key="CampusCafe",
-        row_key=order_id
-    )
+    try:
+        entity = table_client.get_entity(
+            partition_key="CampusCafe",
+            row_key=order_id
+        )
+    except ResourceNotFoundError:
+        # Retrying cannot make a missing order appear, so do not let the
+        # message go to notify-poison after five failed attempts.
+        logging.warning(
+            "Order %s not found for notification. Skipping.",
+            order_id
+        )
+        return
 
     sender = os.environ.get("EMAIL_SENDER_ADDRESS")
 
