@@ -102,7 +102,11 @@ The project includes automated tests covering order processing, application func
 
 Latest recorded test result:
 
-- **40 tests passed**
+- **46 tests passed**
+
+Live checks against the deployed system, with expected results and screenshot
+evidence, are listed in [`docs/test-matrix.md`](docs/test-matrix.md). How to
+capture the evidence is in [`evidence/README.md`](evidence/README.md).
 
 ## Deployment
 The frontend is hosted through Azure Static Web Apps, while the backend runs on Azure Functions.
