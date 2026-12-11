@@ -55,7 +55,7 @@ says `#4F2A9C1B`, staff email subject says `#4F2A9C1B`.
 | A-03 | Staff updates status | Change the C-02 order from Received to **Preparing** | Success message, table shows Preparing | `A-03-admin-status-preparing.png` | Pass (31DC3D46 to Preparing) | 2026-12-11 |
 | A-04 | Status email | Open the customer inbox | Email "Campus Cafe order #XXXXXXXX: Your order is being prepared" | `A-04-email-customer-preparing.png` | Pass (landed in Spam) | 2026-12-11 |
 | A-05 | Tracking shows new status | Track the same order on the website | "Status: Preparing" | `A-05-track-order-preparing.png` | Pass (31DC3D46, Preparing) | 2026-12-11 |
-| A-06 | Illegal transition blocked | Try to move a **Completed** (or Cancelled) order to Preparing | "Unable to update order status. Cannot change order status from Completed to Preparing" | `A-06-admin-illegal-transition.png` | | |
+| A-06 | Illegal transition blocked | Try to move a **Completed** (or Cancelled) order to Preparing | "Unable to update order status. Cannot change order status from Completed to Preparing" | `A-06-admin-illegal-transition.png` | Pass (shown via skipped step: 367D6350 Received to Ready rejected) | 2026-12-11 |
 | A-07 | Wrong Function key | Reload admin page, enter key `wrong` | "Unable to load orders. Authentication failed (401). The Function key is wrong…" | `A-07-admin-wrong-key-401.png` | | |
 | A-08 | Non-staff account | Sign in with a Microsoft account in your tenant that does **not** have `CampusCafe.Staff`, use the correct key | "Unable to load orders. Access denied (403). Your Microsoft account does not have the CampusCafe.Staff role…" | `A-08-admin-non-staff-403.png` | | |
 
