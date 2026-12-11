@@ -838,3 +838,46 @@ def test_create_order_succeeds_when_notification_queue_fails(app_module):
         assert response.status_code == 201
     finally:
         app_module.notification_queue_client.send_message.side_effect = None
+
+
+def test_send_order_email_also_notifies_staff_on_new_order(app_module):
+    email_client = MagicMock()
+    app_module.table_client.get_entity.return_value = stored_order()
+    app_module.table_client.get_entity.side_effect = None
+
+    env = {
+        "EMAIL_SENDER_ADDRESS": "DoNotReply@test.azurecomm.net",
+        "STAFF_NOTIFICATION_EMAIL": "owner@example.com"
+    }
+    with patch.dict(os.environ, env), \
+            patch.object(app_module, "get_email_client", return_value=email_client):
+        app_module.send_order_email(
+            make_queue_message(app_module, {"order_id": "ABC12345", "status": "Received"})
+        )
+
+    recipients = [
+        call.args[0]["recipients"]["to"][0]["address"]
+        for call in email_client.begin_send.call_args_list
+    ]
+    assert recipients == ["customer@example.com", "owner@example.com"]
+    staff_message = email_client.begin_send.call_args_list[1].args[0]
+    assert "New Campus Cafe order #ABC12345" in staff_message["content"]["subject"]
+    assert "customer@example.com" in staff_message["content"]["plainText"]
+
+
+def test_staff_not_emailed_on_status_changes(app_module):
+    email_client = MagicMock()
+    app_module.table_client.get_entity.return_value = stored_order()
+    app_module.table_client.get_entity.side_effect = None
+
+    env = {
+        "EMAIL_SENDER_ADDRESS": "DoNotReply@test.azurecomm.net",
+        "STAFF_NOTIFICATION_EMAIL": "owner@example.com"
+    }
+    with patch.dict(os.environ, env), \
+            patch.object(app_module, "get_email_client", return_value=email_client):
+        app_module.send_order_email(
+            make_queue_message(app_module, {"order_id": "ABC12345", "status": "Ready"})
+        )
+
+    assert email_client.begin_send.call_count == 1

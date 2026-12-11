@@ -921,6 +921,8 @@ def purge_old_customer_data(timer: func.TimerRequest):
 # Required app settings:
 #   ACS_CONNECTION_STRING  - Communication Services connection string
 #   EMAIL_SENDER_ADDRESS   - e.g. DoNotReply@<guid>.azurecomm.net
+# Optional app setting:
+#   STAFF_NOTIFICATION_EMAIL - also email this address about every new order
 # --------------------------------------------------
 
 STATUS_EMAIL_TEXT = {
@@ -1053,30 +1055,42 @@ def send_order_email(message: func.QueueMessage):
         row_key=order_id
     )
 
-    customer_email = entity.get("customer_email")
-
-    if not customer_email:
-        # Customer data may have been purged after 30 days.
-        logging.info(
-            "Order %s has no customer email. No email sent.",
-            order_id
-        )
-        return
-
     sender = os.environ.get("EMAIL_SENDER_ADDRESS")
 
     if not sender:
         raise RuntimeError(
             "EMAIL_SENDER_ADDRESS app setting is missing. "
-            "Customer emails cannot be sent."
+            "Emails cannot be sent."
         )
 
-    subject, plain_text, html_body = build_order_email(entity, status)
+    customer_email = entity.get("customer_email")
 
+    if customer_email:
+        subject, plain_text, html_body = build_order_email(entity, status)
+        send_email(sender, customer_email, subject, plain_text, html_body)
+        logging.info(
+            "Customer email for order %s (%s) sent", order_id, status
+        )
+    else:
+        # Customer data may have been purged after 30 days.
+        logging.info(
+            "Order %s has no customer email. No customer email sent.",
+            order_id
+        )
+
+    staff_email = os.environ.get("STAFF_NOTIFICATION_EMAIL", "").strip()
+
+    if staff_email and status == "Received":
+        subject, plain_text, html_body = build_staff_email(entity)
+        send_email(sender, staff_email, subject, plain_text, html_body)
+        logging.info("Staff new-order email for order %s sent", order_id)
+
+
+def send_email(sender, recipient, subject, plain_text, html_body):
     email_message = {
         "senderAddress": sender,
         "recipients": {
-            "to": [{"address": customer_email}]
+            "to": [{"address": recipient}]
         },
         "content": {
             "subject": subject,
@@ -1088,11 +1102,45 @@ def send_order_email(message: func.QueueMessage):
     # Raising on failure lets the Functions runtime retry the message
     # and move it to notify-poison after repeated failures.
     poller = get_email_client().begin_send(email_message)
-    result = poller.result()
+    return poller.result()
 
-    logging.info(
-        "Email for order %s (%s) sent. Result status: %s",
-        order_id,
-        status,
-        result.get("status") if isinstance(result, dict) else result
+
+def build_staff_email(entity):
+    order_id = entity["RowKey"]
+    customer_name = entity.get("customer_name") or "Unknown"
+    customer_email = entity.get("customer_email") or "Unknown"
+    items = get_order_items(entity)
+    total = float(entity.get("total", 0))
+
+    item_lines = [
+        f"{item.get('name', 'Item')} x {item.get('quantity', 1)}"
+        for item in items
+        if isinstance(item, dict)
+    ]
+
+    subject = f"New Campus Cafe order #{order_id} (${total:.2f})"
+
+    plain_text = "\n".join([
+        "A new order was placed.",
+        "",
+        f"Order ID: {order_id}",
+        f"Customer: {customer_name} <{customer_email}>",
+        "Items:",
+        *[f"  - {line}" for line in item_lines],
+        f"Total: ${total:.2f}"
+    ])
+
+    html_items = "".join(
+        f"<li>{html.escape(line)}</li>" for line in item_lines
     )
+
+    html_body = (
+        "<p>A new order was placed.</p>"
+        f"<p><strong>Order ID:</strong> {html.escape(order_id)}<br>"
+        f"<strong>Customer:</strong> {html.escape(customer_name)} "
+        f"&lt;{html.escape(customer_email)}&gt;</p>"
+        f"<ul>{html_items}</ul>"
+        f"<p><strong>Total:</strong> ${total:.2f}</p>"
+    )
+
+    return subject, plain_text, html_body

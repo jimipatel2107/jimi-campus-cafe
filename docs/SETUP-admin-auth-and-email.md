@@ -21,6 +21,9 @@ So the email was never sent. It was not failing, it simply did not exist.
 New function `send_order_email` (queue trigger on `notify`) looks up the order
 in `CafeOrders` and sends the email with **Azure Communication Services (ACS) Email**.
 It sends on every status change (Received, Preparing, Ready, Completed, Cancelled).
+If `STAFF_NOTIFICATION_EMAIL` is set, that address also gets a
+"New Campus Cafe order #XXXX" email (customer name, email, items, total) for
+every new order. Status changes go to the customer only.
 If settings are missing it raises an error, so you will see it in logs and the
 message ends up in `notify-poison` instead of disappearing silently.
 
@@ -39,6 +42,9 @@ message ends up in `notify-poison` instead of disappearing silently.
    **App settings** > add:
    - `ACS_CONNECTION_STRING` = the connection string from step 5
    - `EMAIL_SENDER_ADDRESS` = the MailFrom address from step 2
+   - `STAFF_NOTIFICATION_EMAIL` = the inbox that should get a "New order"
+     email for every order placed (for example, the cafe owner's Gmail).
+     Optional. Leave it out and only customers get emails.
 
    Click **Apply**, then **Confirm** (the app restarts).
 7. If you ever built a Logic App that reads the `notify` queue, **disable it**.
@@ -119,7 +125,8 @@ key could forge the `X-MS-CLIENT-PRINCIPAL` header. Step 1 is not optional.
 ## Part D: How to check it works
 
 1. Place an order with your own email. Within about a minute you should get
-   "Campus Cafe order #XXXX: We received your order" (check spam).
+   "Campus Cafe order #XXXX: We received your order" (check spam), and the
+   `STAFF_NOTIFICATION_EMAIL` inbox should get "New Campus Cafe order #XXXX".
    If not: Function App > `send_order_email` > **Monitor/Logs**, and check the
    `notify-poison` queue in storage account `rgcampuscafebdf2`.
 2. Open `/admin.html`, click Refresh Orders. You may be redirected once to
