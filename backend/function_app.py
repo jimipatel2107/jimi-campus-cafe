@@ -1,4 +1,5 @@
 
+import base64
 import azure.functions as func
 import json
 import uuid
@@ -77,6 +78,89 @@ backup_container_name = "campuscafe-backups"
 backup_container_client = blob_service.get_container_client(
     backup_container_name
 )
+
+
+# --------------------------------------------------
+# AUTHENTICATION - MICROSOFT ENTRA STAFF ROLE
+# --------------------------------------------------
+
+STAFF_ROLE = "CampusCafe.Staff"
+
+
+def has_staff_role(req: func.HttpRequest) -> bool:
+    """
+    Check the Microsoft Entra role supplied by App Service Authentication.
+
+    Easy Auth provides X-MS-CLIENT-PRINCIPAL as Base64-encoded JSON.
+    Requests without a valid principal or staff role are rejected.
+    """
+
+    principal_header = req.headers.get(
+        "X-MS-CLIENT-PRINCIPAL"
+    )
+
+    if not principal_header:
+        return False
+
+    try:
+        decoded = base64.b64decode(
+            principal_header,
+            validate=True
+        )
+
+        principal = json.loads(
+            decoded.decode("utf-8")
+        )
+
+        if not isinstance(principal, dict):
+            return False
+
+        # Only accept Microsoft Entra authenticated identities.
+        if principal.get("auth_typ", "").lower() != "aad":
+            return False
+
+        claims = principal.get("claims", [])
+
+        if not isinstance(claims, list):
+            return False
+
+        role_claim_type = principal.get(
+            "role_typ",
+            "roles"
+        )
+
+        accepted_claim_types = {
+            role_claim_type,
+            "roles",
+            "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        }
+
+        for claim in claims:
+
+            if not isinstance(claim, dict):
+                continue
+
+            claim_type = claim.get("typ")
+            claim_value = claim.get("val")
+
+            if (
+                claim_type in accepted_claim_types
+                and claim_value == STAFF_ROLE
+            ):
+                return True
+
+        return False
+
+    except (
+        ValueError,
+        TypeError,
+        UnicodeDecodeError,
+        json.JSONDecodeError
+    ):
+        logging.warning(
+            "Invalid Microsoft Entra client principal received"
+        )
+        return False
 
 
 # --------------------------------------------------
@@ -385,7 +469,7 @@ def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
 # --------------------------------------------------
 # 4. UPDATE ORDER STATUS
 # POST /api/orders/{order_id}/status
-# FUNCTION KEY REQUIRED
+# FUNCTION KEY + ENTRA STAFF ROLE REQUIRED
 # --------------------------------------------------
 
 @app.route(
@@ -396,6 +480,16 @@ def get_order_status(req: func.HttpRequest) -> func.HttpResponse:
 def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
 
     order_id = req.route_params.get("order_id")
+
+    # Check staff role before processing the request.
+    if not has_staff_role(req):
+        return func.HttpResponse(
+            json.dumps({
+                "error": "Access denied. Campus Cafe Staff role required."
+            }),
+            status_code=403,
+            mimetype="application/json"
+        )
 
     try:
         data = req.get_json()

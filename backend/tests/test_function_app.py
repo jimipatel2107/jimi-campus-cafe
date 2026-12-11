@@ -1,3 +1,5 @@
+
+import base64
 import importlib
 import json
 import os
@@ -91,15 +93,50 @@ def valid_order_payload(items=None):
 
 
 # --------------------------------------------------
+# AUTHENTICATION TEST HELPER
+# --------------------------------------------------
+
+def staff_auth_headers():
+    principal = {
+        "auth_typ": "aad",
+        "role_typ": "roles",
+        "claims": [
+            {
+                "typ": "roles",
+                "val": "CampusCafe.Staff"
+            }
+        ]
+    }
+
+    return {
+        "X-MS-CLIENT-PRINCIPAL": base64.b64encode(
+            json.dumps(principal).encode("utf-8")
+        ).decode("utf-8")
+    }
+
+
+# --------------------------------------------------
 # HTTP REQUEST HELPER
 # --------------------------------------------------
 
-def make_request(module, method, url, body=b"", route_params=None):
+def make_request(
+    module,
+    method,
+    url,
+    body=b"",
+    route_params=None,
+    headers=None
+):
+    request_headers = headers or {}
+
+    # Simulate an authorized staff member for status updates.
+    if method == "POST" and url == "/api/orders/123/status":
+        request_headers = staff_auth_headers()
 
     request = module.func.HttpRequest(
         method=method,
         url=url,
-        headers={},
+        headers=request_headers,
         params={},
         route_params=route_params or {},
         body=body
@@ -378,6 +415,21 @@ def test_create_order_sends_received_notification(app_module):
 # --------------------------------------------------
 # ORDER STATUS TESTS
 # --------------------------------------------------
+
+def test_update_order_rejects_unauthorized_request(app_module):
+    request = app_module.func.HttpRequest(
+        method="POST",
+        url="/api/orders/123/status",
+        headers={},
+        params={},
+        route_params={"order_id": "123"},
+        body=json.dumps({"status": "Preparing"}).encode()
+    )
+
+    response = app_module.update_order_status(request)
+
+    assert response.status_code == 403
+
 
 def test_update_order_rejects_invalid_status(app_module):
     payload = {"status": "Flying"}
