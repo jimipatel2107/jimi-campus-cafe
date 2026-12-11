@@ -74,8 +74,11 @@ The application uses a serverless architecture:
 | Notification Queue | `notify` |
 | Static Web App | `campus-cafe-website` |
 
+## Infrastructure as Code
+All Azure resources above are described in Bicep under [`infrastructure/`](infrastructure/README.md) (`main.bicep` plus one module per service). See that README for validation, a safe test deployment, and the checks to run before deploying against the live resource group.
+
 ## Monitoring
-Application Insights, three email alerts (HTTP 5xx, function failures, poison queue messages) and a workbook are defined in `infrastructure/monitoring.bicep`. Deployment steps, KQL queries and how to test each alert are in [docs/monitoring.md](docs/monitoring.md).
+Application Insights, three email alerts (HTTP 5xx, function failures, poison queue messages) and a workbook are defined in `infrastructure/modules/alerts.bicep`. Deployment steps, KQL queries and how to test each alert are in [docs/monitoring.md](docs/monitoring.md).
 
 ## Disaster Recovery Validation
 A disaster recovery restore test was performed using a backup stored in a separate Canada East disaster recovery storage account.
@@ -116,6 +119,9 @@ The application uses Azure Storage services for persistent order data and queue-
 The customer-facing website, backend APIs, storage integration, disaster recovery validation, and data retention functionality have been implemented.
 
 Final validation of the administration order-status update workflow and notification workflow remains outstanding.
+
+## Documentation
+Design docs, diagrams, API reference, ADRs and runbooks are in [docs/](docs/README.md).
 
 ## Repository
 GitHub: [https://github.com/jimipatel2107/jimi-campus-cafe](https://github.com/jimipatel2107/jimi-campus-cafe)

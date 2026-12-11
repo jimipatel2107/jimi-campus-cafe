@@ -6,16 +6,22 @@ went looking. This adds:
 
 | Piece | Resource name | What it does |
 |---|---|---|
-| Log Analytics workspace | `log-campuscafe` | Stores the telemetry, 30-day retention, 1 GB/day cap |
-| Application Insights | `appi-campuscafe-api-2107` | Receives requests, traces and exceptions from the Function App |
+| Log Analytics workspace | `campuscafe-api-2107-logs` | Stores the telemetry, 30-day retention, 1 GB/day cap |
+| Application Insights | `campuscafe-api-2107-ai` | Receives requests, traces and exceptions from the Function App |
 | Action group | `ag-campuscafe-email` | Emails `jimipatel2107@gmail.com` |
 | Alert 1 (Sev 1, metric) | `alert-campuscafe-http-5xx` | API returned any HTTP 5xx in the last 5 min |
 | Alert 2 (Sev 2, log) | `alert-campuscafe-function-failures` | Any function execution failed, any trigger |
 | Alert 3 (Sev 1, log) | `alert-campuscafe-poison-queue` | A message was moved to `cafe-orders-poison` or `notify-poison` |
 | Workbook | "Campus Cafe API health" | One-page dashboard with the queries below |
 
-Everything is in [`infrastructure/monitoring.bicep`](../infrastructure/monitoring.bicep)
-and [`infrastructure/monitoring-workbook.json`](../infrastructure/monitoring-workbook.json).
+Files:
+
+- [`infrastructure/modules/alerts.bicep`](../infrastructure/modules/alerts.bicep): action group, the three alerts, the workbook.
+- [`infrastructure/modules/monitoring-workbook.json`](../infrastructure/modules/monitoring-workbook.json): workbook layout.
+- [`infrastructure/modules/monitoring.bicep`](../infrastructure/modules/monitoring.bicep): workspace and Application Insights (shared with `main.bicep`).
+- [`infrastructure/monitoring.bicep`](../infrastructure/monitoring.bicep): entry point that deploys **only** monitoring into the live group, using the same names as `main.bicepparam`, so it never creates a second Application Insights.
+
+`main.bicep` also deploys the alerts when `alertEmail` is set (it is, in `main.bicepparam`).
 
 ## Why these three alerts
 
@@ -56,6 +62,7 @@ az deployment group what-if \
   -f infrastructure/monitoring.bicep
 
 # 2. Create the monitoring resources. Does not touch the Function App.
+#    Use this, not main.bicep, until you have done the checks in infrastructure/README.md.
 az deployment group create \
   -g rg-campus-cafe \
   -f infrastructure/monitoring.bicep \
@@ -81,7 +88,7 @@ few seconds of cold start):
 
 ```bash
 CONN=$(az monitor app-insights component show \
-  -g rg-campus-cafe -a appi-campuscafe-api-2107 \
+  -g rg-campus-cafe -a campuscafe-api-2107-ai \
   --query connectionString -o tsv)
 
 az functionapp config appsettings set \
@@ -93,7 +100,7 @@ If it returned an older `APPINSIGHTS_INSTRUMENTATIONKEY`, delete that setting
 after setting the connection string, so data does not go to two places.
 
 Portal alternative: Function App > **Settings > Application Insights** >
-**Enable** > **Select existing resource** > `appi-campuscafe-api-2107` > Apply.
+**Enable** > **Select existing resource** > `campuscafe-api-2107-ai` > Apply.
 
 ### Confirm the action group email
 
@@ -233,7 +240,7 @@ can catch. Check this weekly.
 ## Workbook
 
 The deployment creates a shared workbook "Campus Cafe API health". Open it at
-Application Insights `appi-campuscafe-api-2107` > **Workbooks**, or Monitor >
+Application Insights `campuscafe-api-2107-ai` > **Workbooks**, or Monitor >
 **Workbooks**. It has a time range picker and these tiles: calls and failures
 per function, failed executions over time, HTTP status codes over time, latest
 exceptions, poison queue moves, emails sent vs failed, and backup and purge
@@ -278,8 +285,8 @@ az monitor scheduled-query delete -g rg-campus-cafe -n alert-campuscafe-function
 az monitor scheduled-query delete -g rg-campus-cafe -n alert-campuscafe-poison-queue --yes
 az monitor metrics alert delete -g rg-campus-cafe -n alert-campuscafe-http-5xx
 az monitor action-group delete -g rg-campus-cafe -n ag-campuscafe-email
-az monitor app-insights component delete -g rg-campus-cafe -a appi-campuscafe-api-2107
-az monitor log-analytics workspace delete -g rg-campus-cafe -n log-campuscafe --yes
+az monitor app-insights component delete -g rg-campus-cafe -a campuscafe-api-2107-ai
+az monitor log-analytics workspace delete -g rg-campus-cafe -n campuscafe-api-2107-logs --yes
 ```
 
 The workbook can be deleted from Monitor > Workbooks.
