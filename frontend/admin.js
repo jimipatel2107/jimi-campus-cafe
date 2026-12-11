@@ -20,14 +20,87 @@ function getAdminFunctionKey() {
     return adminFunctionKey;
 }
 
+// --------------------------------------------------
+// MICROSOFT SIGN-IN (MSAL)
+// The Function App lives on a different domain from this website, so the
+// Static Web Apps login cookie never reaches it. Instead we get an Entra
+// access token here and send it as "Authorization: Bearer ...". Function
+// App Authentication validates it and passes the staff role to the code.
+// --------------------------------------------------
+
+const authConfig = window.CAMPUS_CAFE_AUTH || {};
+
+function authConfigured() {
+    return ["tenantId", "clientId", "apiScope"].every(function(key) {
+        return authConfig[key] && !String(authConfig[key]).startsWith("REPLACE_WITH");
+    });
+}
+
+const msalInstance = authConfigured()
+    ? new msal.PublicClientApplication({
+        auth: {
+            clientId: authConfig.clientId,
+            authority: "https://login.microsoftonline.com/" + authConfig.tenantId,
+            redirectUri: window.location.origin + "/admin.html"
+        },
+        cache: {
+            cacheLocation: "sessionStorage"
+        }
+    })
+    : null;
+
+const msalReady = msalInstance
+    ? msalInstance.initialize().then(function() {
+        return msalInstance.handleRedirectPromise();
+    }).then(function(result) {
+        if (result && result.account) {
+            msalInstance.setActiveAccount(result.account);
+        }
+    })
+    : Promise.resolve();
+
+async function getAccessToken() {
+    if (!msalInstance) {
+        throw new Error(
+            "Admin sign-in is not configured. Fill in auth-config.js."
+        );
+    }
+
+    await msalReady;
+
+    const tokenRequest = { scopes: [authConfig.apiScope] };
+    const account =
+        msalInstance.getActiveAccount() || msalInstance.getAllAccounts()[0];
+
+    if (!account) {
+        await msalInstance.loginRedirect(tokenRequest);
+        throw new Error("Redirecting to Microsoft sign-in...");
+    }
+
+    try {
+        const result = await msalInstance.acquireTokenSilent({
+            ...tokenRequest,
+            account: account
+        });
+        return result.accessToken;
+    } catch (error) {
+        if (error instanceof msal.InteractionRequiredAuthError) {
+            await msalInstance.acquireTokenRedirect(tokenRequest);
+            throw new Error("Redirecting to Microsoft sign-in...");
+        }
+        throw error;
+    }
+}
+
 async function apiRequest(url, options = {}) {
+    const accessToken = await getAccessToken();
     const functionKey = getAdminFunctionKey();
 
     const response = await fetch(url, {
         ...options,
-        credentials: "include",
         headers: {
             ...(options.headers || {}),
+            "Authorization": "Bearer " + accessToken,
             "x-functions-key": functionKey
         }
     });
@@ -41,10 +114,19 @@ async function apiRequest(url, options = {}) {
         result = { error: responseText };
     }
 
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
         adminFunctionKey = null;
         throw new Error(
-            "Authentication failed. Check the Function key and Microsoft staff access."
+            "Authentication failed (401). The Function key is wrong, " +
+            "or the Function App rejected your Microsoft token."
+        );
+    }
+
+    if (response.status === 403) {
+        throw new Error(
+            "Access denied (403). Your Microsoft account does not have " +
+            "the CampusCafe.Staff role, or Function App Authentication " +
+            "is not turned on."
         );
     }
 

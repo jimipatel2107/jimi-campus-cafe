@@ -758,3 +758,83 @@ def test_purge_old_customer_data_removes_customer_fields_from_old_orders(app_mod
     assert cleaned["status"] == "Completed"
     assert cleaned["total"] == 3.0
     assert table_client.update_entity.call_args.kwargs["mode"] == app_module.UpdateMode.REPLACE
+
+
+# --------------------------------------------------
+# CUSTOMER EMAIL TESTS
+# --------------------------------------------------
+
+def make_queue_message(module, body):
+    return module.func.QueueMessage(body=json.dumps(body).encode("utf-8"))
+
+
+def stored_order(email="customer@example.com"):
+    entity = {
+        "PartitionKey": "CampusCafe",
+        "RowKey": "ABC12345",
+        "customer_name": "Test <Customer>",
+        "items": json.dumps([{"name": "Coffee", "price": 5, "quantity": 2}]),
+        "total": 10.0,
+        "status": "Received"
+    }
+    if email:
+        entity["customer_email"] = email
+    return entity
+
+
+def test_send_order_email_sends_to_customer(app_module):
+    email_client = MagicMock()
+    app_module.table_client.get_entity.return_value = stored_order()
+    app_module.table_client.get_entity.side_effect = None
+
+    with patch.dict(os.environ, {"EMAIL_SENDER_ADDRESS": "DoNotReply@test.azurecomm.net"}), \
+            patch.object(app_module, "get_email_client", return_value=email_client):
+        app_module.send_order_email(
+            make_queue_message(app_module, {"order_id": "ABC12345", "status": "Received"})
+        )
+
+    email_client.begin_send.assert_called_once()
+    sent = email_client.begin_send.call_args.args[0]
+    assert sent["recipients"]["to"][0]["address"] == "customer@example.com"
+    assert sent["senderAddress"] == "DoNotReply@test.azurecomm.net"
+    assert "ABC12345" in sent["content"]["subject"]
+    assert "Test &lt;Customer&gt;" in sent["content"]["html"]
+    assert "Coffee x 2" in sent["content"]["plainText"]
+
+
+def test_send_order_email_skips_purged_customer(app_module):
+    email_client = MagicMock()
+    app_module.table_client.get_entity.return_value = stored_order(email=None)
+    app_module.table_client.get_entity.side_effect = None
+
+    with patch.dict(os.environ, {"EMAIL_SENDER_ADDRESS": "x@test.azurecomm.net"}), \
+            patch.object(app_module, "get_email_client", return_value=email_client):
+        app_module.send_order_email(
+            make_queue_message(app_module, {"order_id": "ABC12345", "status": "Ready"})
+        )
+
+    email_client.begin_send.assert_not_called()
+
+
+def test_send_order_email_fails_loudly_without_sender(app_module):
+    app_module.table_client.get_entity.return_value = stored_order()
+    app_module.table_client.get_entity.side_effect = None
+
+    env = {k: v for k, v in os.environ.items() if k != "EMAIL_SENDER_ADDRESS"}
+    with patch.dict(os.environ, env, clear=True):
+        with pytest.raises(RuntimeError):
+            app_module.send_order_email(
+                make_queue_message(app_module, {"order_id": "ABC12345", "status": "Received"})
+            )
+
+
+def test_create_order_succeeds_when_notification_queue_fails(app_module):
+    app_module.notification_queue_client.send_message.side_effect = Exception("queue down")
+    try:
+        response = make_request(
+            app_module, "POST", "/api/orders",
+            json.dumps(valid_order_payload()).encode()
+        )
+        assert response.status_code == 201
+    finally:
+        app_module.notification_queue_client.send_message.side_effect = None

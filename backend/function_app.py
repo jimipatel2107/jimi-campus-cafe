@@ -1,5 +1,6 @@
 
 import base64
+import html
 import azure.functions as func
 import json
 import uuid
@@ -395,10 +396,18 @@ def create_order(req: func.HttpRequest) -> func.HttpResponse:
 
         queue_client.send_message(json.dumps(queue_message))
 
-        send_notification(
-            order_id=order_id,
-            status="Received"
-        )
+        # The order is already saved. A notification failure must not
+        # turn a successful order into an error for the customer.
+        try:
+            send_notification(
+                order_id=order_id,
+                status="Received"
+            )
+        except Exception:
+            logging.exception(
+                "Order %s saved but notification could not be queued",
+                order_id
+            )
 
         logging.info("Order %s created successfully", order_id)
 
@@ -544,10 +553,16 @@ def update_order_status(req: func.HttpRequest) -> func.HttpResponse:
             mode=UpdateMode.MERGE
         )
 
-        send_notification(
-            order_id=order_id,
-            status=new_status
-        )
+        try:
+            send_notification(
+                order_id=order_id,
+                status=new_status
+            )
+        except Exception:
+            logging.exception(
+                "Order %s updated but notification could not be queued",
+                order_id
+            )
 
         logging.info(
             "Order %s successfully updated from %s to %s",
@@ -896,3 +911,188 @@ def purge_old_customer_data(timer: func.TimerRequest):
     except Exception:
         logging.exception("30-day customer data purge failed")
         raise
+
+
+# --------------------------------------------------
+# 9. CUSTOMER EMAIL NOTIFICATIONS
+# Reads the "notify" queue and emails the customer
+# through Azure Communication Services Email.
+#
+# Required app settings:
+#   ACS_CONNECTION_STRING  - Communication Services connection string
+#   EMAIL_SENDER_ADDRESS   - e.g. DoNotReply@<guid>.azurecomm.net
+# --------------------------------------------------
+
+STATUS_EMAIL_TEXT = {
+    "Received": (
+        "We received your order",
+        "Thanks for your order! We have received it and will start "
+        "preparing it shortly."
+    ),
+    "Preparing": (
+        "Your order is being prepared",
+        "Good news: our staff are now preparing your order."
+    ),
+    "Ready": (
+        "Your order is ready for pickup",
+        "Your order is ready. Please collect it at the Campus Cafe counter."
+    ),
+    "Completed": (
+        "Your order is complete",
+        "Your order has been completed. Enjoy, and thanks for visiting!"
+    ),
+    "Cancelled": (
+        "Your order was cancelled",
+        "Your order has been cancelled. Please contact the cafe if you "
+        "have any questions."
+    )
+}
+
+_email_client = None
+
+
+def get_email_client():
+    """Create the ACS email client on first use."""
+
+    global _email_client
+
+    if _email_client is None:
+        connection_string = os.environ.get("ACS_CONNECTION_STRING")
+
+        if not connection_string:
+            raise RuntimeError(
+                "ACS_CONNECTION_STRING app setting is missing. "
+                "Customer emails cannot be sent."
+            )
+
+        from azure.communication.email import EmailClient
+
+        _email_client = EmailClient.from_connection_string(
+            connection_string
+        )
+
+    return _email_client
+
+
+def build_order_email(entity, status):
+    subject_suffix, intro = STATUS_EMAIL_TEXT[status]
+
+    order_id = entity["RowKey"]
+    customer_name = entity.get("customer_name") or "there"
+    items = get_order_items(entity)
+    total = float(entity.get("total", 0))
+
+    item_lines = [
+        f"{item.get('name', 'Item')} x {item.get('quantity', 1)}"
+        for item in items
+        if isinstance(item, dict)
+    ]
+
+    subject = f"Campus Cafe order #{order_id}: {subject_suffix}"
+
+    plain_text = "\n".join([
+        f"Hi {customer_name},",
+        "",
+        intro,
+        "",
+        f"Order ID: {order_id}",
+        f"Status: {status}",
+        "Items:",
+        *[f"  - {line}" for line in item_lines],
+        f"Total: ${total:.2f}",
+        "",
+        "Campus Cafe"
+    ])
+
+    html_items = "".join(
+        f"<li>{html.escape(line)}</li>" for line in item_lines
+    )
+
+    html_body = (
+        f"<p>Hi {html.escape(customer_name)},</p>"
+        f"<p>{html.escape(intro)}</p>"
+        f"<p><strong>Order ID:</strong> {html.escape(order_id)}<br>"
+        f"<strong>Status:</strong> {html.escape(status)}</p>"
+        f"<ul>{html_items}</ul>"
+        f"<p><strong>Total:</strong> ${total:.2f}</p>"
+        f"<p>Campus Cafe</p>"
+    )
+
+    return subject, plain_text, html_body
+
+
+@app.function_name(name="send_order_email")
+@app.queue_trigger(
+    arg_name="message",
+    queue_name="notify",
+    connection="AzureWebJobsStorage"
+)
+def send_order_email(message: func.QueueMessage):
+
+    try:
+        event = json.loads(message.get_body().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        logging.warning("Invalid notification message. Skipping.")
+        return
+
+    if not isinstance(event, dict):
+        logging.warning("Notification message is not an object. Skipping.")
+        return
+
+    order_id = event.get("order_id")
+    status = event.get("status")
+
+    if not order_id or status not in STATUS_EMAIL_TEXT:
+        logging.warning(
+            "Notification missing order_id or has unknown status. Skipping."
+        )
+        return
+
+    entity = table_client.get_entity(
+        partition_key="CampusCafe",
+        row_key=order_id
+    )
+
+    customer_email = entity.get("customer_email")
+
+    if not customer_email:
+        # Customer data may have been purged after 30 days.
+        logging.info(
+            "Order %s has no customer email. No email sent.",
+            order_id
+        )
+        return
+
+    sender = os.environ.get("EMAIL_SENDER_ADDRESS")
+
+    if not sender:
+        raise RuntimeError(
+            "EMAIL_SENDER_ADDRESS app setting is missing. "
+            "Customer emails cannot be sent."
+        )
+
+    subject, plain_text, html_body = build_order_email(entity, status)
+
+    email_message = {
+        "senderAddress": sender,
+        "recipients": {
+            "to": [{"address": customer_email}]
+        },
+        "content": {
+            "subject": subject,
+            "plainText": plain_text,
+            "html": html_body
+        }
+    }
+
+    # Raising on failure lets the Functions runtime retry the message
+    # and move it to notify-poison after repeated failures.
+    poller = get_email_client().begin_send(email_message)
+    result = poller.result()
+
+    logging.info(
+        "Email for order %s (%s) sent. Result status: %s",
+        order_id,
+        status,
+        result.get("status") if isinstance(result, dict) else result
+    )

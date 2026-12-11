@@ -4,3 +4,4 @@ azure-storage-queue
 azure-identity
 pytest
 azure-storage-blob
+azure-communication-email
