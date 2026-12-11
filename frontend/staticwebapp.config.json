@@ -1,3 +1,4 @@
+
 {
   "routes": [
     {
@@ -14,5 +15,8 @@
       "redirect": "/.auth/login/aad",
       "statusCode": 302
     }
+  },
+  "platform": {
+    "apiRuntime": "python:3.12"
   }
 }
