@@ -74,6 +74,9 @@ The application uses a serverless architecture:
 | Notification Queue | `notify` |
 | Static Web App | `campus-cafe-website` |
 
+## Monitoring
+Application Insights, three email alerts (HTTP 5xx, function failures, poison queue messages) and a workbook are defined in `infrastructure/monitoring.bicep`. Deployment steps, KQL queries and how to test each alert are in [docs/monitoring.md](docs/monitoring.md).
+
 ## Disaster Recovery Validation
 A disaster recovery restore test was performed using a backup stored in a separate Canada East disaster recovery storage account.
 
