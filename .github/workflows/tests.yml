@@ -30,3 +30,19 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: python -m pytest tests -v
+
+  bicep-build:
+    name: Bicep templates compile
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build every Bicep file
+        run: |
+          az bicep install
+          for file in infrastructure/*.bicep; do
+            echo "Building $file"
+            az bicep build --file "$file" --stdout > /dev/null
+          done

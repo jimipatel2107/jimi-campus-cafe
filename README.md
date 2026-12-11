@@ -117,6 +117,11 @@ capture the evidence is in [`evidence/README.md`](evidence/README.md).
 ## Deployment
 The frontend is hosted through Azure Static Web Apps, while the backend runs on Azure Functions.
 
+Both deploy automatically from `main`:
+
+- **Frontend:** `.github/workflows/azure-static-web-apps-polite-coast-0e897740f.yml` deploys `frontend/` to the Static Web App.
+- **Backend:** `.github/workflows/backend-deploy.yml` runs the tests, deploys `backend/` to `campuscafe-api-2107` using OIDC (no stored credentials), then smoke-tests the live API. One-time Azure setup: [docs/SETUP-backend-deploy.md](docs/SETUP-backend-deploy.md).
+
 The application uses Azure Storage services for persistent order data and queue-based processing.
 
 ## Project Status
