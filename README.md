@@ -108,7 +108,7 @@ The project includes automated tests covering order processing, application func
 
 Latest recorded test result:
 
-- **46 tests passed**
+- **61 tests passed**
 
 Live checks against the deployed system, with expected results and screenshot
 evidence, are listed in [`docs/test-matrix.md`](docs/test-matrix.md). How to

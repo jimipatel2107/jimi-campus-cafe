@@ -10,7 +10,8 @@ primary region is down.
 ## 1. Pick the backup
 
 Backups are written nightly at 03:00 UTC as
-`orders-backup-YYYY-MM-DD-HH-MM-SS.json`.
+`orders-backup-YYYY-MM-DD-HH-MM-SS.json` and deleted after 30 days, so the
+oldest one you can pick is about 30 days old.
 
 | Situation | Use |
 |---|---|
@@ -100,9 +101,10 @@ This overwrites rows with the same order ID and re-adds deleted ones. It does
 
 Known side effects:
 
-- Restored rows older than 30 days may contain customer name and email again
-  (the backup was taken before the purge). The next 04:00 UTC purge run
-  removes them again. Until then, do not share exports of the table.
+- Backups no longer contain name and email for orders older than 30 days at
+  backup time, but a restored row can still be slightly past 30 days old with
+  its details (it was under 30 days when backed up). The next 04:00 UTC purge
+  run removes them. Until then, do not share exports of the table.
 - Statuses go back to what they were at backup time. No emails are sent by the
   restore itself.
 

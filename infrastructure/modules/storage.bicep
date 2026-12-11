@@ -34,6 +34,10 @@ param queueNames array = [
 @description('Container for nightly order backups. Must match backup_container_name in backend/function_app.py.')
 param backupContainerName string = 'campuscafe-backups'
 
+@description('Days to keep nightly backup files before they are deleted. Must match BACKUP_RETENTION_DAYS in backend/function_app.py.')
+@minValue(1)
+param backupRetentionDays int = 30
+
 @description('Container that holds the Function App deployment package (Flex Consumption).')
 param deploymentContainerName string = 'app-package'
 
@@ -104,6 +108,42 @@ resource tableService 'Microsoft.Storage/storageAccounts/tableServices@2023-05-0
 resource ordersTable 'Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01' = {
   parent: tableService
   name: ordersTableName
+}
+
+// Deletes old backup files even if the backup function stops running.
+// Backups contain customer names and emails, which must not be kept forever.
+// The lifecycle engine runs about once a day, so deletion can lag by a day.
+resource backupLifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-order-backups'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: [
+                'blockBlob'
+              ]
+              prefixMatch: [
+                '${backupContainerName}/orders-backup-'
+              ]
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterCreationGreaterThan: backupRetentionDays
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
 }
 
 output storageAccountId string = storageAccount.id

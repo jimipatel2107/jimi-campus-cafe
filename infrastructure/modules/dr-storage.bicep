@@ -12,6 +12,10 @@ param storageAccountName string
 @description('Container the backup function writes to. Must match "campuscafe-dr-backups" in backend/function_app.py.')
 param containerName string = 'campuscafe-dr-backups'
 
+@description('Days to keep nightly backup files before they are deleted. Must match BACKUP_RETENTION_DAYS in backend/function_app.py.')
+@minValue(1)
+param backupRetentionDays int = 30
+
 @description('Blob soft-delete retention in days. 0 turns soft delete off.')
 @minValue(0)
 @maxValue(365)
@@ -55,6 +59,42 @@ resource container 'Microsoft.Storage/storageAccounts/blobServices/containers@20
   name: containerName
   properties: {
     publicAccess: 'None'
+  }
+}
+
+// Deletes old backup files even if the backup function stops running.
+// Backups contain customer names and emails, which must not be kept forever.
+// The lifecycle engine runs about once a day, so deletion can lag by a day.
+resource backupLifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-order-backups'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: [
+                'blockBlob'
+              ]
+              prefixMatch: [
+                '${containerName}/orders-backup-'
+              ]
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterCreationGreaterThan: backupRetentionDays
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
   }
 }
 

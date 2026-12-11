@@ -61,10 +61,19 @@ Request body:
 |---|---|---|
 | `customer_name` | string | Required, trimmed, 1 to 100 characters |
 | `customer_email` | string | Required, at most 254 characters, must match a basic `local@domain.tld` pattern |
-| `items` | array | Required, at least one item |
-| `items[].name` | string | Required, not blank |
-| `items[].price` | number | Optional (default 0, which is then rejected), finite, greater than 0, not a boolean |
-| `items[].quantity` | integer | Optional, default 1, at least 1; `2.0` is accepted, `2.5` and `true` are not |
+| `items` | array | Required, 1 to 50 entries |
+| `items[].name` | string | Required, must be on the menu: `Coffee`, `Sandwich` or `Pizza` (case and surrounding spaces ignored) |
+| `items[].price` | number | Optional and **never used for the total**. If sent, it must equal the menu price, so a stale or edited page is rejected instead of charging a different amount |
+| `items[].quantity` | integer | Optional, default 1, at least 1; `2.0` is accepted, `2.5`, `"2"` and `true` are not. At most 20 of each menu item per order, after repeated lines are added up |
+
+The server menu (`MENU_PRICES_CENTS` in `function_app.py`) is the only
+source of prices:
+
+| Item | Price |
+|---|---|
+| Coffee | $3.00 |
+| Sandwich | $6.00 |
+| Pizza | $8.00 |
 
 Example:
 
@@ -75,8 +84,8 @@ curl -X POST https://<base>/api/orders \
     "customer_name": "Asha",
     "customer_email": "asha@example.com",
     "items": [
-      {"name": "Latte", "price": 4.50, "quantity": 2},
-      {"name": "Muffin", "price": 3.25, "quantity": 1}
+      {"name": "Coffee", "price": 3.00, "quantity": 2},
+      {"name": "Pizza", "price": 8.00, "quantity": 1}
     ]
   }'
 ```
@@ -87,7 +96,7 @@ curl -X POST https://<base>/api/orders \
 {
   "message": "Order placed successfully",
   "order_id": "3F9A1C2B",
-  "total": 12.25,
+  "total": 14.0,
   "status": "Received"
 }
 ```
@@ -103,14 +112,21 @@ Errors:
 | 400 | `Your cart is empty or invalid` | `items` missing, empty or not a list |
 | 400 | `Invalid item data` | An item is not an object |
 | 400 | `Product name is required` | Item name missing or blank |
-| 400 | `Invalid item price` | Price missing, zero, negative, infinite, NaN or boolean |
-| 400 | `Invalid item quantity` | Quantity zero, negative, fractional or boolean |
+| 400 | `Unknown menu item` | Item name is not on the menu, e.g. `Latte` |
+| 400 | `Invalid item price` | Price sent but zero, negative, infinite, NaN, boolean or not a number |
+| 400 | `The price of Coffee is $3.00. Please refresh the menu and try again.` | Price sent but different from the menu price |
+| 400 | `Invalid item quantity` | Quantity zero, negative, fractional, a string or boolean |
+| 400 | `You can order at most 20 of each item` | More than 20 of one menu item |
+| 400 | `Too many items in one order` | More than 50 entries in `items` |
 | 500 | `Unable to create order` | Storage write or `cafe-orders` enqueue failed |
 
 Notes:
 
-- `total` is computed from the prices the caller sends. See
-  [security.md S1](security.md#s1-high-prices-come-from-the-browser).
+- `total` is computed on the server from the menu, in whole cents. The saved
+  `items` are the menu names and prices, with repeated lines merged. Example:
+  the website sends three lines `Coffee x1`, `Coffee x1`, `Pizza x1`; the
+  order is saved as `Coffee x2 ($3.00)`, `Pizza x1 ($8.00)`, total `14.0`.
+  See [security.md S1](security.md#s1-fixed-prices-came-from-the-browser).
 - If the table write succeeds and the `cafe-orders` enqueue then fails, the
   caller gets 500 but the order row exists. A retry creates a second order.
 - A failure to queue the `notify` message is logged and does **not** fail the
@@ -207,7 +223,8 @@ Errors:
 | 400 | `Invalid order status` | `status` missing or not a string |
 | 400 | `Cannot change order status from X to Y` | Transition not allowed, including unknown values like `"Done"` |
 | 401 / 403 | see Authentication | |
-| 500 | `Unable to update order status` | Includes **order not found**, which currently surfaces as 500, not 404 |
+| 404 | `Order not found` | No order with that ID. Only returned after the key and staff role checks pass, so outsiders still get 401 / 403 |
+| 500 | `Unable to update order status` | Storage error other than "not found" |
 
 The update uses `UpdateMode.MERGE` without an ETag, so two staff clicking at
 the same moment can both succeed against the same starting status; the last
