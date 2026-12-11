@@ -1,100 +1,119 @@
-
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Campus Café</title>
-    <link rel="stylesheet" href="style.css">
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Campus Café</title>
+	<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-    <header>
-        <h1>Campus Café</h1>
-        <p>Fresh food. Great coffee. Campus life.</p>
-    </header>
+	<header>
+		<h1>Campus Café</h1>
+		<p>Fresh food. Great coffee. Campus life.</p>
+	</header>
 
-    <main>
-        <h2>Welcome to Campus Café</h2>
-        <p>Your favourite campus food, just a click away.</p>
+	<main>
+		<h2>Welcome to Campus Café</h2>
+		<p>Your favourite campus food, just a click away.</p>
 
-        <h2>Our Menu</h2>
+		<h2>Our Menu</h2>
 
-        <div class="menu-container">
+		<div class="menu-container">
 
-            <div class="menu-item">
-                <h3>☕ Coffee</h3>
-                <p>Freshly brewed coffee</p>
-                <p><strong>$3.00</strong></p>
-                <button onclick="addToCart('Coffee', 3.00)">
-                    Add to Cart
-                </button>
-            </div>
+			<div class="menu-item">
+				<h3>☕ Coffee</h3>
+				<p>Freshly brewed coffee</p>
+				<p><strong>$3.00</strong></p>
+				<button onclick="addToCart('Coffee', 3.00)">
+					Add to Cart
+				</button>
+			</div>
 
-            <div class="menu-item">
-                <h3>🥪 Sandwich</h3>
-                <p>Fresh vegetable sandwich</p>
-                <p><strong>$6.00</strong></p>
-                <button onclick="addToCart('Sandwich', 6.00)">
-                    Add to Cart
-                </button>
-            </div>
+			<div class="menu-item">
+				<h3>🥪 Sandwich</h3>
+				<p>Fresh vegetable sandwich</p>
+				<p><strong>$6.00</strong></p>
+				<button onclick="addToCart('Sandwich', 6.00)">
+					Add to Cart
+				</button>
+			</div>
 
-            <div class="menu-item">
-                <h3>🍕 Pizza</h3>
-                <p>Cheese and vegetable pizza</p>
-                <p><strong>$8.00</strong></p>
-                <button onclick="addToCart('Pizza', 8.00)">
-                    Add to Cart
-                </button>
-            </div>
+			<div class="menu-item">
+				<h3>🍕 Pizza</h3>
+				<p>Cheese and vegetable pizza</p>
+				<p><strong>$8.00</strong></p>
+				<button onclick="addToCart('Pizza', 8.00)">
+					Add to Cart
+				</button>
+			</div>
 
-        </div>
+		</div>
 
-        <!-- Shopping Cart -->
-        <section class="cart">
-            <h2>Your Shopping Cart</h2>
+		<!-- Shopping Cart -->
+		<section class="cart">
+			<h2>Your Shopping Cart</h2>
 
-            <ul id="cart-items">
-                <li>Your cart is empty.</li>
-            </ul>
+			<ul id="cart-items">
+				<li>Your cart is empty.</li>
+			</ul>
 
-            <h3>
-                Total: $<span id="cart-total">0.00</span>
-            </h3>
+			<h3>
+				Total: $<span id="cart-total">0.00</span>
+			</h3>
 
-            <button onclick="placeOrder()">Place Order</button>
+			<!-- Customer Details -->
+			<h2>Customer Details</h2>
 
-            <p id="order-message"></p>
-        </section>
+			<label for="customer-name">Full Name</label>
+			<input
+				type="text"
+				id="customer-name"
+				placeholder="Enter your full name"
+				maxlength="100"
+				required
+			>
 
-        <!-- Order Tracking Section -->
-        <section class="tracking-section">
-            <h2>Track Your Order</h2>
+			<label for="customer-email">Email Address</label>
+			<input
+				type="email"
+				id="customer-email"
+				placeholder="Enter your email address"
+				maxlength="254"
+				required
+			>
 
-            <p>Enter your Order ID to check your order status.</p>
+			<button onclick="placeOrder()">Place Order</button>
 
-            <input
-                type="text"
-                id="tracking-order-id"
-                placeholder="Enter your Order ID"
-            >
+			<p id="order-message"></p>
+		</section>
 
-            <button onclick="trackOrder()">
-                Track Order
-            </button>
+		<!-- Order Tracking Section -->
+		<section class="tracking-section">
+			<h2>Track Your Order</h2>
 
-            <p id="tracking-result"></p>
-        </section>
+			<p>Enter your Order ID to check your order status.</p>
 
-    </main>
+			<input
+				type="text"
+				id="tracking-order-id"
+				placeholder="Enter your Order ID"
+			>
 
-    <footer>
-        <p>&copy; 2026 Campus Café</p>
-    </footer>
+			<button onclick="trackOrder()">
+				Track Order
+			</button>
 
-    <script src="script.js"></script>
+			<p id="tracking-result"></p>
+		</section>
+
+	</main>
+
+	<footer>
+		<p>&copy; 2026 Campus Café</p>
+	</footer>
+
+	<script src="script.js"></script>
 
 </body>
 </html>

@@ -1,5 +1,30 @@
 
+const API_BASE_URL = "https://campuscafe-api-2107-cqatb2erb9eph3hq.canadacentral-01.azurewebsites.net/api";
+
 let isUpdating = false;
+let adminFunctionKey = null;
+
+
+// Ask for the Function key when needed
+function getAdminFunctionKey() {
+
+    if (adminFunctionKey) {
+        return adminFunctionKey;
+    }
+
+    const enteredKey = prompt(
+        "Enter the Campus Cafe admin Function key:"
+    );
+
+    if (!enteredKey || !enteredKey.trim()) {
+        throw new Error("Admin Function key is required.");
+    }
+
+    adminFunctionKey = enteredKey.trim();
+
+    return adminFunctionKey;
+}
+
 
 // Load all customer orders
 async function loadOrders() {
@@ -13,10 +38,7 @@ async function loadOrders() {
 
     try {
 
-        const response = await fetch(
-            "http://localhost:7071/api/orders"
-        );
-
+        const response = await fetch(`${API_BASE_URL}/orders`);
         const orders = await response.json();
 
         if (!response.ok) {
@@ -40,7 +62,6 @@ async function loadOrders() {
         orders.forEach(function(order) {
 
             const row = document.createElement("tr");
-
             row.id = "order-" + order.order_id;
 
             const itemNames = (order.items || [])
@@ -95,7 +116,7 @@ async function loadOrders() {
 }
 
 
-// Update order status without refreshing the entire table
+// Update order status
 async function updateOrderStatus(orderId) {
 
     if (isUpdating) return;
@@ -115,12 +136,15 @@ async function updateOrderStatus(orderId) {
 
     try {
 
+        const functionKey = getAdminFunctionKey();
+
         const response = await fetch(
-            `http://localhost:7071/api/orders/${orderId}/status`,
+            `${API_BASE_URL}/orders/${encodeURIComponent(orderId)}/status`,
             {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/json"
+                    "Content-Type": "application/json",
+                    "x-functions-key": functionKey
                 },
                 body: JSON.stringify({
                     status: selectedStatus
@@ -130,11 +154,17 @@ async function updateOrderStatus(orderId) {
 
         const result = await response.json();
 
+        if (response.status === 401 || response.status === 403) {
+            adminFunctionKey = null;
+            throw new Error(
+                "Invalid Function key or insufficient permissions. Please try again."
+            );
+        }
+
         if (!response.ok) {
             throw new Error(result.error || "Status update failed.");
         }
 
-        // Update only the status cell
         document.getElementById(
             "current-status-" + orderId
         ).textContent = result.status;

@@ -24,3 +24,6 @@ __tablestorage__/
 
 # Duplicate local files
 index copy.html
+
+# Generated Bicep templates
+infrastructure/*.json

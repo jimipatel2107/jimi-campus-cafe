@@ -1,4 +1,7 @@
 
+// Azure Function App API URL
+const API_BASE_URL = "https://campuscafe-api-2107-cqatb2erb9eph3hq.canadacentral-01.azurewebsites.net/api";
+
 // Store selected items
 let cart = [];
 
@@ -52,10 +55,47 @@ async function placeOrder() {
 
     const orderMessage = document.getElementById("order-message");
 
+    const customerName = document
+        .getElementById("customer-name")
+        .value.trim();
+
+    const customerEmail = document
+        .getElementById("customer-email")
+        .value.trim();
+
+    // Check cart
     if (cart.length === 0) {
 
         orderMessage.textContent =
             "Please add items before placing an order.";
+
+        return;
+    }
+
+    // Check customer name
+    if (!customerName) {
+
+        orderMessage.textContent =
+            "Please enter your full name.";
+
+        return;
+    }
+
+    if (customerName.length > 100) {
+
+        orderMessage.textContent =
+            "Your name must be 100 characters or fewer.";
+
+        return;
+    }
+
+    // Check customer email
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailPattern.test(customerEmail) || customerEmail.length > 254) {
+
+        orderMessage.textContent =
+            "Please enter a valid email address.";
 
         return;
     }
@@ -65,13 +105,15 @@ async function placeOrder() {
     try {
 
         const response = await fetch(
-            "http://localhost:7071/api/orders",
+            `${API_BASE_URL}/orders`,
             {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
+                    customer_name: customerName,
+                    customer_email: customerEmail,
                     items: cart
                 })
             }
@@ -80,17 +122,25 @@ async function placeOrder() {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.error || result.message || "Order failed.");
+            throw new Error(
+                result.error || result.message || "Order failed."
+            );
         }
 
         orderMessage.textContent =
-            "Thank you! Your order #" + result.order_id +
+            "Thank you, " + customerName +
+            "! Your order #" + result.order_id +
             " has been placed. Total: $" +
-            Number(result.total).toFixed(2);
+            Number(result.total).toFixed(2) +
+            ". Order confirmation will be sent to " +
+            customerEmail + ".";
 
         cart = [];
 
         updateCart();
+
+        document.getElementById("customer-name").value = "";
+        document.getElementById("customer-email").value = "";
 
     } catch (error) {
 
@@ -125,7 +175,7 @@ async function trackOrder() {
     try {
 
         const response = await fetch(
-            `http://localhost:7071/api/orders/${encodeURIComponent(orderId)}`
+            `${API_BASE_URL}/orders/${encodeURIComponent(orderId)}`
         );
 
         const result = await response.json();
