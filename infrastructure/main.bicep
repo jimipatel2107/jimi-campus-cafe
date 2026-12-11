@@ -46,6 +46,9 @@ param enableStaffAuth bool = false
 @description('Entra app registration client ID used by admin.html (public value).')
 param entraClientId string = ''
 
+@description('Email for monitoring alerts (HTTP 5xx, function failures, poison queue). Empty means no alerts.')
+param alertEmail string = ''
+
 @allowed([
   'Free'
   'Standard'
@@ -130,6 +133,17 @@ module functionApp 'modules/function-app.bicep' = {
     staffNotificationEmail: staffNotificationEmail
     enableStaffAuth: enableStaffAuth
     entraClientId: entraClientId
+    tags: tags
+  }
+}
+
+module alerts 'modules/alerts.bicep' = if (!empty(alertEmail)) {
+  name: 'alerts'
+  params: {
+    location: location
+    appInsightsId: monitoring.outputs.appInsightsId
+    functionAppId: resourceId('Microsoft.Web/sites', functionApp.outputs.functionAppName)
+    alertEmail: alertEmail
     tags: tags
   }
 }

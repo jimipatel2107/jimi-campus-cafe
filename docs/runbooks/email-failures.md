@@ -97,7 +97,6 @@ known limit of ADR 0001.
 
 ## 5. Make it visible next time
 
-Until monitoring is set up, nobody is told when messages land in
-`notify-poison`. Recommended alert: Application Insights log alert on
-`exceptions | where operation_Name == "send_order_email"` with count > 0 in
-15 minutes.
+Once monitoring is deployed ([monitoring.md](../monitoring.md)), you get an
+email when `send_order_email` fails and another when a message is moved to
+`notify-poison`. Until then, nobody is told.

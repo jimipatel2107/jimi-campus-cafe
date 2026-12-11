@@ -25,6 +25,7 @@ param appInsightsName = 'campuscafe-api-2107-ai'
 param logAnalyticsName = 'campuscafe-api-2107-logs'
 
 param deployEmail = true
+param alertEmail = 'jimipatel2107@gmail.com'   // docs/monitoring.md
 param staffNotificationEmail = ''   // set at deploy time: -p staffNotificationEmail=you@example.com
 
 // Fill these after the Entra app registration exists (docs/SETUP-admin-auth-and-email.md, Part B).

@@ -8,6 +8,7 @@ Nothing in this folder has been deployed. Read "Before you touch the live group"
 | Module | Resources | Replaces portal step |
 |---|---|---|
 | `modules/monitoring.bicep` | Log Analytics workspace, Application Insights | App Insights on the Function App |
+| `modules/alerts.bicep` | Email action group, 3 alerts (HTTP 5xx, function failures, poison queue), workbook. Skipped if `alertEmail` is empty | Nothing before, see `docs/monitoring.md` |
 | `modules/storage.bicep` | Storage account, table `CafeOrders`, queues `cafe-orders`, `cafe-orders-poison`, `notify`, `notify-poison`, containers `campuscafe-backups` and `app-package` | `rgcampuscafebdf2` |
 | `modules/dr-storage.bicep` | Canada East storage account, container `campuscafe-dr-backups` | DR account |
 | `modules/static-web-app.bicep` | Static Web App (Free) | `campus-cafe-website` |
@@ -16,6 +17,7 @@ Nothing in this folder has been deployed. Read "Before you touch the live group"
 | `modules/storage-roles.bicep` | Role assignments for the app identity | Manual "Access control (IAM)" steps |
 
 `main.bicep` wires them together. `main.bicepparam` holds the real names.
+`monitoring.bicep` deploys only the monitoring and alerts modules into the live group, with the same names, see `docs/monitoring.md`.
 
 ### Security choices
 
