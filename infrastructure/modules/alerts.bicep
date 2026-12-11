@@ -9,7 +9,7 @@ param location string
 @description('Resource ID of the Application Insights component the log alerts query.')
 param appInsightsId string
 
-@description('Resource ID of the Function App (scope of the HTTP 5xx metric alert).')
+@description('Resource ID of the Function App. Kept for callers; not used since the 5xx alert moved to a log query.')
 param functionAppId string
 
 @description('Email address that receives alert notifications.')
@@ -48,43 +48,49 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
 
 // ---------------------------------------------------------------------------
 // Alert 1: the API returned HTTP 5xx
-// Platform metric of the Function App. Works even if Application Insights
-// is not linked or is dropping data, so it is the independent safety net.
+// Log alert on Application Insights requests. The Function App runs on the
+// Flex Consumption plan, which has no Http5xx platform metric.
 // ---------------------------------------------------------------------------
 
-resource http5xxAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
+resource http5xxAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: 'alert-campuscafe-http-5xx'
-  location: 'global'
+  location: location
   tags: tags
   properties: {
-    description: 'Campus Cafe API returned one or more HTTP 5xx responses in the last 5 minutes.'
+    displayName: 'Campus Cafe: API returned HTTP 5xx'
+    description: 'Campus Cafe API returned one or more HTTP 5xx responses.'
     severity: 1
     enabled: true
     scopes: [
-      functionAppId
+      appInsightsId
     ]
-    evaluationFrequency: 'PT1M'
-    windowSize: 'PT5M'
-    autoMitigate: true
+    evaluationFrequency: logAlertFrequency
+    windowSize: logAlertFrequency
+    autoMitigate: false
     criteria: {
-      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
       allOf: [
         {
-          criterionType: 'StaticThresholdCriterion'
-          name: 'Http5xx'
-          metricNamespace: 'Microsoft.Web/sites'
-          metricName: 'Http5xx'
+          query: '''
+requests
+| where toint(resultCode) >= 500
+| summarize Errors = count()
+'''
+          timeAggregation: 'Total'
+          metricMeasureColumn: 'Errors'
           operator: 'GreaterThan'
           threshold: 0
-          timeAggregation: 'Total'
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
         }
       ]
     }
-    actions: [
-      {
-        actionGroupId: actionGroup.id
-      }
-    ]
+    actions: {
+      actionGroups: [
+        actionGroup.id
+      ]
+    }
   }
 }
 
