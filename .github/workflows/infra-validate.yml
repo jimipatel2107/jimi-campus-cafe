@@ -1,0 +1,35 @@
+name: Infrastructure validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/infra-validate.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'infrastructure/**'
+
+permissions:
+  contents: read
+
+jobs:
+  bicep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Bicep
+        run: az bicep install
+
+      - name: Build templates
+        run: az bicep build --file infrastructure/main.bicep --stdout > /dev/null
+
+      - name: Build parameters
+        run: az bicep build-params --file infrastructure/main.bicepparam --stdout > /dev/null
+
+      - name: Lint
+        run: az bicep lint --file infrastructure/main.bicep

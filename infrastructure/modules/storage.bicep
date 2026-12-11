@@ -1,0 +1,112 @@
+// Primary storage account (Canada Central): orders table, queues, backup container,
+// and the Flex Consumption deployment-package container.
+
+@description('Azure region.')
+param location string
+
+@description('Globally unique storage account name (3-24 lowercase letters and numbers).')
+@minLength(3)
+@maxLength(24)
+param storageAccountName string
+
+@description('SKU. Standard_LRS matches what was created by hand.')
+param skuName string = 'Standard_LRS'
+
+@description('Allow account-key (shared key) auth. The app itself uses managed identity, so this can be false once nothing else needs keys.')
+param allowSharedKeyAccess bool = true
+
+@description('Blob soft-delete retention in days. 0 turns soft delete off.')
+@minValue(0)
+@maxValue(365)
+param blobSoftDeleteDays int = 7
+
+@description('Table that stores orders. Must match table_name in backend/function_app.py.')
+param ordersTableName string = 'CafeOrders'
+
+@description('Queues the backend reads and writes, plus their poison queues.')
+param queueNames array = [
+  'cafe-orders'
+  'cafe-orders-poison'
+  'notify'
+  'notify-poison'
+]
+
+@description('Container for nightly order backups. Must match backup_container_name in backend/function_app.py.')
+param backupContainerName string = 'campuscafe-backups'
+
+@description('Container that holds the Function App deployment package (Flex Consumption).')
+param deploymentContainerName string = 'app-package'
+
+param tags object = {}
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: storageAccountName
+  location: location
+  tags: tags
+  sku: {
+    name: skuName
+  }
+  kind: 'StorageV2'
+  properties: {
+    supportsHttpsTrafficOnly: true
+    allowBlobPublicAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    allowSharedKeyAccess: allowSharedKeyAccess
+    defaultToOAuthAuthentication: true
+    accessTier: 'Hot'
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+  properties: {
+    deleteRetentionPolicy: {
+      enabled: blobSoftDeleteDays > 0
+      days: blobSoftDeleteDays > 0 ? max(blobSoftDeleteDays, 1) : null
+    }
+  }
+}
+
+resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: backupContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+resource deploymentContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: deploymentContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+resource queueService 'Microsoft.Storage/storageAccounts/queueServices@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource queues 'Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01' = [
+  for queueName in queueNames: {
+    parent: queueService
+    name: queueName
+  }
+]
+
+resource tableService 'Microsoft.Storage/storageAccounts/tableServices@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource ordersTable 'Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01' = {
+  parent: tableService
+  name: ordersTableName
+}
+
+output storageAccountId string = storageAccount.id
+output storageAccountName string = storageAccount.name
+output blobEndpoint string = storageAccount.properties.primaryEndpoints.blob
+output deploymentContainerUrl string = '${storageAccount.properties.primaryEndpoints.blob}${deploymentContainerName}'
