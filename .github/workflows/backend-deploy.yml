@@ -142,7 +142,7 @@ jobs:
           host=$(az functionapp show \
             --name "$AZURE_FUNCTIONAPP_NAME" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
-            --query defaultHostName -o tsv)
+            --query "defaultHostName || properties.defaultHostName" -o tsv)
           if [ -z "$host" ]; then
             echo "::error::Could not read hostname for $AZURE_FUNCTIONAPP_NAME"
             exit 1
