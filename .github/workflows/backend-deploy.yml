@@ -139,10 +139,13 @@ jobs:
       - name: Look up API hostname
         id: host
         run: |
-          host=$(az functionapp show \
+          # Read the hostname straight from the ARM resource. On Flex Consumption
+          # apps, `az functionapp show --query defaultHostName` comes back empty.
+          host=$(az resource show \
             --name "$AZURE_FUNCTIONAPP_NAME" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
-            --query defaultHostName -o tsv)
+            --resource-type Microsoft.Web/sites \
+            --query "properties.defaultHostName || properties.hostNames[0]" -o tsv)
           if [ -z "$host" ]; then
             echo "::error::Could not read hostname for $AZURE_FUNCTIONAPP_NAME"
             exit 1
