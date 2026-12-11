@@ -22,6 +22,9 @@ param staticWebAppLocation string = 'eastus2'
 // ---- Names (all parameters so a second environment can be stood up) ----
 param storageAccountName string
 param drStorageAccountName string
+
+@description('Resource group that holds the DR storage account. Defaults to this group.')
+param drResourceGroupName string = resourceGroup().name
 param functionAppName string
 param functionPlanName string = '${functionAppName}-plan'
 param staticWebAppName string
@@ -89,6 +92,7 @@ module storage 'modules/storage.bicep' = {
 
 module drStorage 'modules/dr-storage.bicep' = {
   name: 'dr-storage'
+  scope: resourceGroup(drResourceGroupName)
   params: {
     location: drLocation
     storageAccountName: drStorageAccountName
@@ -153,6 +157,14 @@ module storageRoles 'modules/storage-roles.bicep' = {
   params: {
     principalId: functionApp.outputs.principalId
     storageAccountName: storage.outputs.storageAccountName
+  }
+}
+
+module drStorageRole 'modules/dr-storage-role.bicep' = {
+  name: 'dr-storage-role'
+  scope: resourceGroup(drResourceGroupName)
+  params: {
+    principalId: functionApp.outputs.principalId
     drStorageAccountName: drStorage.outputs.storageAccountName
   }
 }

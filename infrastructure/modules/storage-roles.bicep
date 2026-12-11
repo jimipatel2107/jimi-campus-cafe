@@ -11,7 +11,6 @@
 param principalId string
 
 param storageAccountName string
-param drStorageAccountName string
 
 var roles = {
   blobDataOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
@@ -30,10 +29,6 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   name: storageAccountName
 }
 
-resource drStorage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
-  name: drStorageAccountName
-}
-
 resource primaryAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
   for roleId in primaryRoleIds: {
     name: guid(storage.id, principalId, roleId)
@@ -45,13 +40,3 @@ resource primaryAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01'
     }
   }
 ]
-
-resource drAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(drStorage.id, principalId, roles.blobDataContributor)
-  scope: drStorage
-  properties: {
-    principalId: principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.blobDataContributor)
-  }
-}
