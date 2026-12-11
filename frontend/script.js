@@ -132,7 +132,7 @@ async function placeOrder() {
             "! Your order #" + result.order_id +
             " has been placed. Total: $" +
             Number(result.total).toFixed(2) +
-            ". Order confirmation will be sent to " +
+            ". A confirmation email is on its way to " +
             customerEmail + ".";
 
         cart = [];
