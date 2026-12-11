@@ -41,7 +41,7 @@ const msalInstance = authConfigured()
         auth: {
             clientId: authConfig.clientId,
             authority: "https://login.microsoftonline.com/" + authConfig.tenantId,
-            redirectUri: window.location.origin + "/admin.html"
+            redirectUri: window.location.origin + "/auth-redirect.html"
         },
         cache: {
             cacheLocation: "sessionStorage"
